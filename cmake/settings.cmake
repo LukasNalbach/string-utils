@@ -17,7 +17,12 @@ endif()
 message("building in ${CMAKE_BUILD_TYPE} mode")
 
 string_utils_option(MARCH_NATIVE "Tune the build for the host CPU (-march=native); turn OFF for portable binaries" ON)
+string_utils_string_option(MARCH
+  "Without MARCH_NATIVE: the value of -march, e.g. x86-64-v2 or x86-64-v3 (empty: the default of the compiler)" "")
 string_utils_option(ENABLE_LTO "Enable link-time optimization (LTO/IPO) for the executables" OFF)
+string_utils_option(STATIC_RUNTIME
+  "Linux: link libstdc++, libgcc, libatomic and the OpenMP runtime statically, if they are installed as static libraries" ON)
+string_utils_option(STATIC_LIBC "Linux: link the executables fully statically, also with the C library" OFF)
 string_utils_option(FAST_TESTS "Compile the tests with -O0" OFF)
 string_utils_option(USE_CCACHE "Route the compiler through ccache when it is installed" ON)
 set(STRING_UTILS_MAX_NARROW_VALUE "" CACHE STRING
@@ -49,8 +54,23 @@ endif()
 # compile flags
 if(STRING_UTILS_MARCH_NATIVE)
   set(string_utils_arch_flags "-march=native")
+elseif(NOT STRING_UTILS_MARCH STREQUAL "")
+  set(string_utils_arch_flags "-march=${STRING_UTILS_MARCH}")
 else()
   set(string_utils_arch_flags "")
+endif()
+
+# a build for the x86-64 level v2, v3 or v4: its executables check the CPU before main (see string_utils_add_executable)
+set(string_utils_x86_level "")
+
+if(NOT STRING_UTILS_MARCH_NATIVE AND STRING_UTILS_MARCH MATCHES "^x86-64-v([234])$")
+  set(string_utils_x86_level ${CMAKE_MATCH_1})
+endif()
+
+# ips4o and ips2ra add -march=native to their own targets unless this is turned off
+if(NOT STRING_UTILS_MARCH_NATIVE)
+  set(IPS4O_OPTIMIZE_FOR_NATIVE OFF CACHE BOOL "" FORCE)
+  set(IPS2RA_OPTIMIZE_FOR_NATIVE OFF CACHE BOOL "" FORCE)
 endif()
 
 if(NOT string_utils_msvc_abi)
@@ -105,9 +125,6 @@ if(WIN32)
   # the check of -march=native in the CMake files of ips4o and ips2ra fails on Windows (<prefix>_MARCH_NATIVE applies)
   set(IPS4O_OPTIMIZE_FOR_NATIVE OFF CACHE BOOL "" FORCE)
   set(IPS2RA_OPTIMIZE_FOR_NATIVE OFF CACHE BOOL "" FORCE)
-  # the CMake file of ips4o would link TBB, Threads and libatomic; the parallel sort is compiled anyway (_REENTRANT),
-  # with a queue of jobs without TBB (IPS4O_NO_TBB, see the CMakeLists.txt of string-utils)
-  set(IPS4O_DISABLE_PARALLEL ON CACHE BOOL "" FORCE)
   # the 16-byte compare-and-swap of ips4o as an instruction (implied by -march=native)
   add_compile_options(-mcx16)
 
@@ -158,7 +175,7 @@ if(WIN32)
     add_compile_options(-mno-ms-bitfields)
 
     # GCC cannot align the stack of Windows to 32 or 64 bytes for spilled AVX registers (GCC bug 54412)
-    if(STRING_UTILS_MARCH_NATIVE)
+    if(STRING_UTILS_MARCH_NATIVE OR STRING_UTILS_MARCH MATCHES "^x86-64-v[34]$")
       add_compile_options(-Wa,-muse-unaligned-vector-move)
     endif()
 
@@ -170,6 +187,57 @@ if(WIN32)
     if(EXISTS "${string_utils_mingw_root}/lib/libgomp.a")
       set(OpenMP_gomp_LIBRARY "${string_utils_mingw_root}/lib/libgomp.a" CACHE FILEPATH "" FORCE)
     endif()
+  endif()
+endif()
+
+# Linux: the runtime libraries of the compiler as static libraries in the executables (<prefix>_STATIC_RUNTIME), with
+# <prefix>_STATIC_LIBC also the C library; libatomic is linked by ips4o (see the CMakeLists.txt of string-utils)
+set(string_utils_atomic_library atomic)
+
+if((STRING_UTILS_STATIC_RUNTIME OR STRING_UTILS_STATIC_LIBC) AND NOT WIN32 AND NOT APPLE)
+  string(APPEND CMAKE_EXE_LINKER_FLAGS " -static-libstdc++ -static-libgcc")
+
+  if(STRING_UTILS_STATIC_LIBC)
+    string(APPEND CMAKE_EXE_LINKER_FLAGS " -static")
+  endif()
+
+  # returns in <var> the path of the static library <name> of the compiler, or "" if it has none
+  function(string_utils_static_library var name)
+    execute_process(COMMAND "${CMAKE_CXX_COMPILER}" -print-file-name=${name} OUTPUT_VARIABLE path
+      OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    if(IS_ABSOLUTE "${path}" AND EXISTS "${path}")
+      set(${var} "${path}" PARENT_SCOPE)
+    else()
+      set(${var} "" PARENT_SCOPE)
+    endif()
+  endfunction()
+
+  string_utils_static_library(string_utils_static_atomic libatomic.a)
+  if(string_utils_static_atomic)
+    set(string_utils_atomic_library "${string_utils_static_atomic}")
+  endif()
+
+  # the OpenMP runtime of GCC (libgomp) or of LLVM (libomp); a static one needs the functions of libdl
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    string_utils_static_library(string_utils_static_openmp libgomp.a)
+    set(string_utils_openmp_library_variable OpenMP_gomp_LIBRARY)
+  else()
+    string_utils_static_library(string_utils_static_openmp libomp.a)
+    set(string_utils_openmp_library_variable OpenMP_omp_LIBRARY)
+  endif()
+
+  if(string_utils_static_openmp)
+    set(${string_utils_openmp_library_variable} "${string_utils_static_openmp}" CACHE FILEPATH "" FORCE)
+    link_libraries(${CMAKE_DL_LIBS})
+
+    # libgomp before the objects of an executable: its constructor, which reads the number of threads, runs before
+    # their static initialization; before glibc 2.34, the functions of libpthread and libdl that it calls are not in libc
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+      string(APPEND CMAKE_EXE_LINKER_FLAGS
+        " -Wl,--whole-archive ${string_utils_static_openmp} -Wl,--no-whole-archive -lpthread -l${CMAKE_DL_LIBS}")
+    endif()
+  else()
+    message(STATUS "${STRING_UTILS_PREFIX}_STATIC_RUNTIME: no static OpenMP runtime found, it is linked dynamically")
   endif()
 endif()
 

@@ -42,7 +42,6 @@
 #include <new>
 #include <stdexcept>
 #include <type_traits>
-#include <variant>
 #include <vector>
 
 #include <misc/utils.hpp>
@@ -122,7 +121,7 @@ class segmented_vector {
     uint64_t max_blocks = 0; // number of entries of table once it is allocated (only _many_writers)
 
     // locked while a block is allocated (only with _many_writers)
-    STRING_UTILS_NO_UNIQUE_ADDRESS std::conditional_t<has_many_writers, std::mutex, std::monostate> allocation_mutex;
+    STRING_UTILS_NO_UNIQUE_ADDRESS optional_member_t<has_many_writers, std::mutex> allocation_mutex;
 
     uint64_t _size = 0; // number of elements
 

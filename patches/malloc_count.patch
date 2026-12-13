@@ -1,8 +1,8 @@
 diff --git a/malloc_count.c b/malloc_count.c
-index a1deac1..8048ae7 100644
+index a1deac1..f528f9e 100644
 --- a/malloc_count.c
 +++ b/malloc_count.c
-@@ -32,16 +32,18 @@
+@@ -32,16 +32,31 @@
  #include <stdio.h>
  #include <locale.h>
  #include <dlfcn.h>
@@ -11,6 +11,19 @@ index a1deac1..8048ae7 100644
  
  #include "malloc_count.h"
  
++/* with MALLOC_COUNT_WRAP, the functions below are __wrap_<function>, to which the linker option --wrap=<function>
++ * redirects the calls of <function> (a statically linked C library defines malloc itself), and the functions of the
++ * C library are __real_<function>; otherwise, they replace the functions of the C library, which are found with dlsym */
++#ifdef MALLOC_COUNT_WRAP
++#define MC_FUNCTION(name) __wrap_##name
++extern void* __real_malloc(size_t);
++extern void* __real_aligned_alloc(size_t, size_t);
++extern void __real_free(void*);
++extern void* __real_realloc(void*, size_t);
++#else
++#define MC_FUNCTION(name) name
++#endif
++
  /* user-defined options for output malloc()/free() operations to stderr */
  
  static const int log_operations = 0;    /* <-- set this to 1 for log output */
@@ -23,7 +36,7 @@ index a1deac1..8048ae7 100644
  
  /* to each allocation additional data is added for bookkeeping. due to
   * alignment requirements, we can optionally add more than just one integer.
-@@ -64,6 +66,10 @@ static aligned_alloc_type real_aligned_alloc = NULL;
+@@ -64,6 +79,10 @@ static aligned_alloc_type real_aligned_alloc = NULL;
  static free_type real_free = NULL;
  static realloc_type real_realloc = NULL;
  
@@ -34,7 +47,7 @@ index a1deac1..8048ae7 100644
  /* a sentinel value prefixed to each allocation */
  static const size_t sentinel = 0xDEADC0DE;
  
-@@ -85,61 +91,108 @@ static long long peak = 0, curr = 0, total = 0, num_allocs = 0;
+@@ -85,61 +104,108 @@ static long long peak = 0, curr = 0, total = 0, num_allocs = 0;
  static malloc_count_callback_type callback = NULL;
  static void* callback_cookie = NULL;
  
@@ -160,7 +173,14 @@ index a1deac1..8048ae7 100644
      fprintf(stderr, PPREFIX "current %'lld, peak %'lld\n",
              curr, peak);
  }
-@@ -162,11 +215,23 @@ extern void* malloc(size_t size)
+@@ -156,17 +222,29 @@ void malloc_count_set_callback(malloc_count_callback_type cb, void* cookie)
+ /****************************************************/
+ 
+ /* exported malloc symbol that overrides loading from libc */
+-extern void* malloc(size_t size)
++extern void* MC_FUNCTION(malloc)(size_t size)
+ {
+     void* ret;
  
      if (size == 0) return NULL;
  
@@ -184,7 +204,16 @@ index a1deac1..8048ae7 100644
          inc_count(size);
          if (log_operations && size >= log_operations_threshold) {
              fprintf(stderr, PPREFIX "malloc(%'lld) = %p   (current %'lld)\n",
-@@ -222,8 +287,14 @@ extern void* aligned_alloc(size_t al, size_t size)
+@@ -205,7 +283,7 @@ extern void* malloc(size_t size)
+ }
+ 
+ /* exported aligned_alloc symbol that overrides loading from libc */
+-extern void* aligned_alloc(size_t al, size_t size)
++extern void* MC_FUNCTION(aligned_alloc)(size_t al, size_t size)
+ {
+     void* ret;
+ 
+@@ -222,8 +300,14 @@ extern void* aligned_alloc(size_t al, size_t size)
          if (al >= alignment) {
              extra_alignment = al - alignment;
          }
@@ -201,8 +230,12 @@ index a1deac1..8048ae7 100644
          ret = (char*)ret + extra_alignment;
  
          inc_count(size);
-@@ -245,7 +316,7 @@ extern void* aligned_alloc(size_t al, size_t size)
- int posix_memalign(void **memptr, size_t al, size_t size)
+@@ -242,20 +326,20 @@ extern void* aligned_alloc(size_t al, size_t size)
+ }
+ 
+ /* exported posix_memalign symbol that overrides loading from libc */
+-int posix_memalign(void **memptr, size_t al, size_t size)
++int MC_FUNCTION(posix_memalign)(void **memptr, size_t al, size_t size)
  {
      *memptr = aligned_alloc(al, size);
 -    return 0;
@@ -210,7 +243,19 @@ index a1deac1..8048ae7 100644
  }
  
  /* exported memalign symbol that overrides loading from libc */
-@@ -277,13 +348,13 @@ extern void free(void* ptr)
+-void *memalign(size_t al, size_t size)
++void *MC_FUNCTION(memalign)(size_t al, size_t size)
+ {
+     return aligned_alloc(al, size);
+ }
+ 
+ /* exported free symbol that overrides loading from libc */
+-extern void free(void* ptr)
++extern void MC_FUNCTION(free)(void* ptr)
+ {
+     size_t size;
+     size_t extra_alignment;
+@@ -277,13 +361,13 @@ extern void free(void* ptr)
          return;
      }
  
@@ -229,7 +274,14 @@ index a1deac1..8048ae7 100644
      size = *(size_t*)ptr;
      extra_alignment = *(size_t*)(ptr + sizeof(size_t));
      ptr = (char*)ptr - extra_alignment;
-@@ -305,6 +376,9 @@ extern void* calloc(size_t nmemb, size_t size)
+@@ -299,18 +383,21 @@ extern void free(void* ptr)
+ 
+ /* exported calloc() symbol that overrides loading from libc, implemented using
+  * our malloc */
+-extern void* calloc(size_t nmemb, size_t size)
++extern void* MC_FUNCTION(calloc)(size_t nmemb, size_t size)
+ {
+     void* ret;
      size *= nmemb;
      if (!size) return NULL;
      ret = malloc(size);
@@ -239,7 +291,14 @@ index a1deac1..8048ae7 100644
      memset(ret, 0, size);
      return ret;
  }
-@@ -372,6 +446,12 @@ extern void* realloc(void* ptr, size_t size)
+ 
+ /* exported realloc() symbol that overrides loading from libc */
+-extern void* realloc(void* ptr, size_t size)
++extern void* MC_FUNCTION(realloc)(void* ptr, size_t size)
+ {
+     void* newptr;
+     size_t oldsize;
+@@ -372,6 +459,12 @@ extern void* realloc(void* ptr, size_t size)
  
      newptr = (*real_realloc)(ptr, size + alignment + extra_alignment);
  
@@ -252,20 +311,37 @@ index a1deac1..8048ae7 100644
      if (log_operations && size >= log_operations_threshold)
      {
          if (newptr == ptr)
-@@ -393,8 +473,12 @@ static __attribute__((constructor)) void init(void)
- {
-     char *error;
+@@ -391,10 +484,24 @@ extern void* realloc(void* ptr, size_t size)
  
+ static __attribute__((constructor)) void init(void)
+ {
++#ifndef MALLOC_COUNT_WRAP
+     char *error;
++#endif
++
 +    if (real_malloc) return;
 +
++#ifdef MALLOC_COUNT_WRAP
++    real_malloc = __real_malloc;
++    real_aligned_alloc = __real_aligned_alloc;
++    real_realloc = __real_realloc;
++    real_free = __real_free;
++#endif
+ 
      setlocale(LC_NUMERIC, ""); /* for better readable numbers */
  
 +    if (!batch_key_created) batch_key_created = pthread_key_create(&batch_key, flush_at_exit) == 0;
 +
++#ifndef MALLOC_COUNT_WRAP
      dlerror();
  
      real_malloc = (malloc_type)dlsym(RTLD_NEXT, "malloc");
-@@ -424,9 +508,11 @@ static __attribute__((constructor)) void init(void)
+@@ -420,13 +527,16 @@ static __attribute__((constructor)) void init(void)
+         fprintf(stderr,  PPREFIX "error %s\n", error);
+         exit(EXIT_FAILURE);
+     }
++#endif
+ }
  
  static __attribute__((destructor)) void finish(void)
  {

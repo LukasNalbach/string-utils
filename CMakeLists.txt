@@ -75,27 +75,26 @@ if(MINGW)
   endforeach()
 endif()
 
-# ips4o (on Windows and macOS with a queue of jobs without TBB, see patches/ips4o.patch)
-if(APPLE)
-  # the CMake file of ips4o would link TBB and libatomic, which macOS does not have; the parallel sort is compiled
-  # anyway (-pthread defines _REENTRANT)
-  set(IPS4O_DISABLE_PARALLEL ON CACHE BOOL "" FORCE)
-endif()
-
+# ips4o and ips2ra: their parallel sorts with a queue of jobs instead of TBB (see patches/ips4o.patch and
+# patches/ips2ra.patch); their CMake files would link TBB, the parallel sorts are compiled anyway (-pthread defines
+# _REENTRANT)
+set(IPS4O_DISABLE_PARALLEL ON CACHE BOOL "" FORCE)
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/external/ips4o" EXCLUDE_FROM_ALL)
+target_compile_definitions(ips4o INTERFACE IPS4O_NO_TBB)
 
-if(WIN32 OR APPLE)
-  target_compile_definitions(ips4o INTERFACE IPS4O_NO_TBB)
+# the 16-byte compare-and-swap of ips4o calls libatomic with GCC (static with <prefix>_STATIC_RUNTIME, see
+# cmake/settings.cmake)
+if(NOT WIN32 AND NOT APPLE)
+  if(NOT DEFINED string_utils_atomic_library)
+    set(string_utils_atomic_library atomic)
+  endif()
+
+  target_link_libraries(ips4o INTERFACE ${string_utils_atomic_library})
 endif()
 
-# ips2ra (its parallel sort is compiled through _REENTRANT; on Windows and macOS with a queue of jobs without TBB, see
-# patches/ips2ra.patch)
 set(IPS2RA_DISABLE_PARALLEL ON CACHE BOOL "" FORCE)
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/external/ips2ra" EXCLUDE_FROM_ALL)
-
-if(WIN32 OR APPLE)
-  target_compile_definitions(ips2ra INTERFACE IPS2RA_NO_TBB)
-endif()
+target_compile_definitions(ips2ra INTERFACE IPS2RA_NO_TBB)
 
 # malloc_count; on Windows src/malloc_count_windows.cpp, which replaces the heap functions of the C runtime: with the
 # MSVC ABI only those of the static C runtime (CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded, see cmake/settings.cmake)
@@ -103,8 +102,17 @@ add_library(malloc_count INTERFACE)
 target_include_directories(malloc_count INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/external/malloc_count/")
 if(STRING_UTILS_USE_MALLOC_COUNT AND NOT WIN32)
   target_sources(malloc_count INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/external/malloc_count/malloc_count.c")
-  target_link_libraries(malloc_count INTERFACE dl)
   target_compile_definitions(malloc_count INTERFACE STRING_UTILS_USE_MALLOC_COUNT=1)
+
+  # with a statically linked C library, which defines malloc itself, the linker redirects the calls of the heap
+  # functions to malloc_count (MALLOC_COUNT_WRAP, see patches/malloc_count.patch)
+  if(STRING_UTILS_STATIC_LIBC AND NOT APPLE)
+    target_compile_definitions(malloc_count INTERFACE MALLOC_COUNT_WRAP)
+    target_link_options(malloc_count INTERFACE
+      "LINKER:--wrap=malloc,--wrap=free,--wrap=calloc,--wrap=realloc,--wrap=aligned_alloc,--wrap=posix_memalign,--wrap=memalign")
+  else()
+    target_link_libraries(malloc_count INTERFACE dl)
+  endif()
 
   # macOS: operator new of libc++ calls the malloc of the system (see src/malloc_count_macos.cpp); the executable
   # exports its malloc, free, new and delete also with link-time optimization

@@ -49,7 +49,7 @@ brew install libomp cmake ninja
 
 Then build as above. CMake finds `libomp` in Homebrew (`brew --prefix libomp`) or MacPorts (`port install libomp`);
 for another installation, pass its prefix with `-DOpenMP_ROOT=<prefix>` or the environment variable `OpenMP_ROOT`.
-TBB is not needed: ips4o and ips2ra use their queue of jobs without TBB, as on Windows.
+TBB is not needed: ips4o and ips2ra use their queue of jobs instead of TBB on every platform.
 
 Differences from Linux: macOS cannot bind threads to CPUs (the affinity functions do nothing), files opened with
 `O_DIRECT` on Linux are opened with `F_NOCACHE`, the page cache cannot be dropped and transparent huge pages are not
@@ -98,6 +98,9 @@ The options and environment variables start with the prefix of the top-level pro
 | `<prefix>_USE_MALLOC_COUNT` | `ON` | measure the peak memory usage with malloc_count |
 | `<prefix>_EXTERN_TEMPLATES` | `ON` | compile the template instantiations once in a library |
 | `<prefix>_MARCH_NATIVE` | `ON` | compile for the host CPU (`-march=native`) |
+| `<prefix>_STATIC_RUNTIME` | `ON` | Linux: link libstdc++, libgcc, libatomic and the OpenMP runtime statically, if they are installed as static libraries |
+| `<prefix>_STATIC_LIBC` | `OFF` | Linux: link the executables fully statically, also with the C library (malloc_count then counts through the linker option `--wrap`) |
+| `<prefix>_MARCH` | empty | without `<prefix>_MARCH_NATIVE`: compile with `-march=<value>`, e.g. `x86-64-v2` or `x86-64-v3`; the executables of such an x86-64 level check the CPU before `main` (`src/cpu_check.cpp`) |
 | `<prefix>_ENABLE_LTO` | `OFF` | link-time optimization of the executables |
 | `<prefix>_FAST_TESTS` | `OFF` | compile the tests with `-O0` |
 | `<prefix>_USE_CCACHE` | `ON` | use ccache, if it is installed |
@@ -107,6 +110,16 @@ The options and environment variables start with the prefix of the top-level pro
 | `<prefix>_TMPDIR` | the directory for temporary files (default: the temporary directory of the system) |
 | `<prefix>_TEST_SECONDS`, `<prefix>_TEST_ITERATIONS` | the maximum time in seconds (default 10) and number of random inputs (default 1000) per tested function |
 | `<prefix>_TEST_SEED` | the seed printed by a failed test; the test is repeated with the random inputs of this seed |
+
+## Releases
+
+`scripts/build-release.sh <clone> <name> [<level>...]` builds the files for a release of a project that uses
+string-utils on the current platform; they are uploaded to the release on GitHub by hand. For each x86-64 level
+(default `x86-64-v2` and `x86-64-v3`), it packs the executables in `cli/` of the build directory with `README.md`,
+`LICENSE` and the license files of the submodules; on Linux, the executables are linked fully statically
+(`<prefix>_STATIC_LIBC`), and the package names the version of the C library and contains its license. It also packs the sources with all submodules, which the source
+archives of GitHub lack, and writes `SHA256SUMS`. The files go to `<project>-release-<name>/` next to the clone; in a
+project, the script is `external/string-utils/scripts/build-release.sh`.
 
 ## Patches
 

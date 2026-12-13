@@ -37,6 +37,7 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
+#include <type_traits>
 
 #include <misc/bits.hpp>
 
@@ -47,6 +48,16 @@
 #else
 #define STRING_UTILS_NO_UNIQUE_ADDRESS [[no_unique_address]]
 #endif
+
+// an empty type for a member that does not exist (see optional_member_t)
+template <uint8_t tag>
+struct absent_member_t { };
+
+/* the type of a member that exists only if present: T, or else an empty type, which takes no space in a member declared
+   with STRING_UTILS_NO_UNIQUE_ADDRESS; two empty members of the same type cannot share their address, so the absent
+   members of a class (and of its bases and members) need distinct tags */
+template <bool present, typename T, uint8_t tag = 0>
+using optional_member_t = std::conditional_t<present, T, absent_member_t<tag>>;
 
 /**
  * @brief a bit-field of a packed_bit_fields: the bits pos..pos+width-1, counted from bit 0 of byte 0

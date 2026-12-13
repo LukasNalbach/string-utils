@@ -23,6 +23,18 @@ function(string_utils_option name description default)
   endif()
 endfunction()
 
+# string_utils_string_option(<name> <description> <default>)
+#
+# defines the string option <prefix>_<name> and stores its value in the internal cache variable STRING_UTILS_<name> (see
+# string_utils_option)
+function(string_utils_string_option name description default)
+  set(${STRING_UTILS_PREFIX}_${name} "${default}" CACHE STRING "${description}")
+
+  if(NOT STRING_UTILS_PREFIX STREQUAL "STRING_UTILS")
+    set(STRING_UTILS_${name} "${${STRING_UTILS_PREFIX}_${name}}" CACHE INTERNAL "${description}" FORCE)
+  endif()
+endfunction()
+
 # string_utils_fetch_submodules(<project dir> [RECURSIVE] PATHS <path>...)
 #
 # downloads each of the given submodules of the project in <project dir> whose directory is empty (also
@@ -376,6 +388,14 @@ function(string_utils_add_executable name src outdir)
   add_executable(${name} ${src})
   target_link_libraries(${name} PRIVATE ${ARGN})
   set_target_properties(${name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${outdir}")
+
+  # a build for an x86-64 level checks the CPU before main (src/cpu_check.cpp, compiled for the base level x86-64)
+  if(string_utils_x86_level)
+    set(cpu_check "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../src/cpu_check.cpp")
+    target_sources(${name} PRIVATE "${cpu_check}")
+    set_source_files_properties("${cpu_check}" TARGET_DIRECTORY ${name} PROPERTIES
+      COMPILE_OPTIONS "-march=x86-64" COMPILE_DEFINITIONS "STRING_UTILS_X86_LEVEL=${string_utils_x86_level}")
+  endif()
 
   # the MSVC ABI: CMake merges the manifest into the one it embeds with the linker; MinGW: a resource (windows.rc)
   if(WIN32 AND NOT MINGW)
