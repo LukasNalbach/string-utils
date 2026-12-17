@@ -163,10 +163,14 @@ public:
             "letters, '*', '-' and '.' only");
     }
 
-    // prints the option -A <alphabet> of the FASTA mode (see fasta_default_alphabet)
-    void option_fasta_alphabet()
+    /**
+     * @brief prints the option -A <alphabet> of the FASTA mode
+     * @param default_alphabet the alphabet if the option is not given
+     */
+    void option_fasta_alphabet(std::string_view default_alphabet = fasta_default_alphabet)
     {
-        option("-A <alphabet>", "a string of symbols (default: " + std::string(fasta_default_alphabet) + ")",
+        option("-A <alphabet>", "a string of symbols (default: " + (default_alphabet == fasta_default_alphabet
+            ? std::string("every printable character") : std::string(default_alphabet)) + ")",
             "in the FASTA mode: the symbols kept verbatim");
     }
 

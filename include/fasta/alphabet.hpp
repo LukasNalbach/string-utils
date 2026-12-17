@@ -32,9 +32,18 @@
 #ifndef STRING_UTILS_FASTA_ALPHABET_HPP
 #define STRING_UTILS_FASTA_ALPHABET_HPP
 
+#include <array>
+#include <cstdint>
 #include <string_view>
 
+// the printable ASCII characters except the space, in increasing order
+inline constexpr std::array<char, '~' - '!' + 1> fasta_printable_symbols = [] {
+    std::array<char, '~' - '!' + 1> symbols {};
+    for (uint64_t i = 0; i < symbols.size(); i++) symbols[i] = char('!' + i);
+    return symbols;
+}();
+
 // the symbols kept verbatim in the FASTA mode if -A is not given (see help_printer::option_fasta_alphabet)
-inline constexpr std::string_view fasta_default_alphabet = "ACGT";
+inline constexpr std::string_view fasta_default_alphabet(fasta_printable_symbols.data(), fasta_printable_symbols.size());
 
 #endif // STRING_UTILS_FASTA_ALPHABET_HPP

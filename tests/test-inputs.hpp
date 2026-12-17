@@ -90,8 +90,8 @@ inline inp_t random_repetitive_input(
 
 /**
  * @brief draws the alphabet of a random byte text: up to max_small_sigma bytes, up to 256 bytes, all 256 bytes, or the
- *        bytes of fasta_default_alphabet and up to max_small_sigma bytes in total (each with probability 1/4), drawn from
- *        all byte values
+ *        bases A, C, G and T and up to max_small_sigma bytes in total (each with probability 1/4), drawn from all byte
+ *        values; the further bytes are first the other IUPAC codes with probability 1/2
  * @tparam gen_t random number generator type
  * @param max_small_sigma the largest size of a small alphabet
  * @param gen random number generator
@@ -109,10 +109,14 @@ inline std::vector<uint8_t> random_byte_alphabet(uint64_t max_small_sigma, gen_t
     if (kind == all_bytes) return bytes;
 
     if (kind == dna) {
-        // the bases first, then the other bytes
-        std::stable_partition(bytes.begin(), bytes.end(),
-            [](uint8_t c) { return fasta_default_alphabet.find(char(c)) != std::string_view::npos; });
-        const uint64_t num_bases = fasta_default_alphabet.size();
+        static constexpr std::string_view bases = "ACGT", codes = "RYSWKMBDHVN";
+        auto is_in = [](std::string_view symbols) {
+            return [symbols](uint8_t c) { return symbols.find(char(c)) != std::string_view::npos; }; };
+
+        // the bases first, then the IUPAC codes with probability 1/2, then the other bytes
+        const auto after_bases = std::stable_partition(bytes.begin(), bytes.end(), is_in(bases));
+        if (std::bernoulli_distribution()(gen)) std::stable_partition(after_bases, bytes.end(), is_in(codes));
+        const uint64_t num_bases = bases.size();
         bytes.resize(std::uniform_int_distribution<uint64_t>(num_bases, std::max(num_bases, max_sigma))(gen));
         std::shuffle(bytes.begin(), bytes.end(), gen);
         return bytes;
