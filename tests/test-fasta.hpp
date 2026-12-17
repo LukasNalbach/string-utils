@@ -148,15 +148,15 @@ inline std::string random_fasta_file(uint64_t max_size, uint64_t max_sigma, gen_
 }
 
 /**
- * @brief draws the alphabet of a fasta_transform: fasta_default_alphabet or, with probability 1/2, random bytes (see
- *        random_byte_alphabet) other than fasta_default_separator
+ * @brief draws the alphabet of a fasta_transform: fasta_default_alphabet, the bases A, C, G and T (each with probability
+ *        1/4) or random bytes (see random_byte_alphabet) other than fasta_default_separator
  * @tparam gen_t random number generator type
  * @param gen random number generator
  */
 template <typename gen_t>
 inline std::string random_fasta_alphabet(gen_t& gen)
 {
-    if (std::bernoulli_distribution()(gen)) return std::string(fasta_default_alphabet);
+    if (std::bernoulli_distribution()(gen)) return std::bernoulli_distribution()(gen) ? std::string(fasta_default_alphabet) : "ACGT";
     std::string alphabet;
     for (uint8_t c : random_byte_alphabet(num_byte_values, gen)) if (c != fasta_default_separator) alphabet.push_back(char(c));
     return alphabet;
@@ -183,10 +183,18 @@ inline std::string reference_fasta_text(const std::string& file, const fasta_tra
     return text;
 }
 
+// an output of fasta_backward_writer in memory
+struct string_writer {
+    std::string bytes; // the bytes
+
+    void put(uint64_t i, uint8_t c) { bytes[i] = char(c); }
+};
+
 /**
  * @brief checks the FASTA mode on a file: splits it (see split_fasta), builds a parsing of its sequence text, writes
  *        the file and random ranges of it (see write_fasta) and compares them with the bytes of the file; checks that
- *        the positions of fasta_position_map lead to the same bytes in the file and in the sequence text
+ *        the positions of fasta_position_map lead to the same bytes in the file and in the sequence text; restores
+ *        the file with fasta_backward_writer
  * @tparam build_fnc_t type of build
  * @tparam gen_t random number generator type
  * @param file the file
@@ -239,6 +247,23 @@ inline void verify_fasta_file(const std::string& file, uint64_t p, build_fnc_t b
         if (i > 0) { ASSERT_LT(map.file_position(i - 1), pos); }
     }
 
+    // the file is restored from ranges of the sequence text in random order, each from right to left
+    string_writer restored_bytes { std::string(file.size(), '\0') };
+    std::vector<uint64_t> starts = { 0, n }; // the starts of the ranges and n
+    const uint64_t num_cuts = std::uniform_int_distribution<uint64_t>(0, 8)(gen);
+    for (uint64_t i = 0; i < num_cuts; i++) starts.push_back(std::uniform_int_distribution<uint64_t>(0, n)(gen));
+    std::sort(starts.begin(), starts.end());
+    std::vector<uint64_t> order(starts.size() - 1);
+    std::iota(order.begin(), order.end(), 0);
+    std::shuffle(order.begin(), order.end(), gen);
+    fasta_backward_writer writer(map, restored_bytes);
+    if (n == 0) writer.finish_start();
+
+    for (uint64_t range : order) {
+        for (uint64_t i = starts[range + 1]; i > starts[range]; i--) writer.put(i - 1, T[i - 1]);
+    }
+
+    ASSERT_EQ(restored_bytes.bytes, file);
     if (file.empty()) return;
     std::vector<extract_range_t> ranges(random_log_uniform_size(1, std::bit_width(file.size()), gen));
     std::string expected;

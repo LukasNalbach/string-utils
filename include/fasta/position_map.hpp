@@ -27,7 +27,7 @@
 /**
  * @file position_map.hpp
  * @brief a map from the positions of a FASTA file to the positions of its sequence text (see split.hpp) and back, and
- *        the restoration of ranges of the file from the symbols of the sequence text in these ranges
+ *        the restoration of the file, or of ranges of it, from the symbols of the sequence text
  */
 
 #ifndef STRING_UTILS_FASTA_POSITION_MAP_HPP
@@ -53,6 +53,9 @@ using fasta_range = std::pair<uint64_t, uint64_t>;
 
 class fasta_range_writer;
 
+template <typename writer_t>
+class fasta_backward_writer;
+
 /**
  * @brief maps the positions of a FASTA file to the positions of its sequence text and back; built from the FASTA
  *        section. The file consists of pieces: a header line, or consecutive sequence lines of one length l, each of
@@ -61,6 +64,9 @@ class fasta_range_writer;
  */
 class fasta_position_map {
     friend class fasta_range_writer;
+
+    template <typename writer_t>
+    friend class fasta_backward_writer;
 
 public:
     // a header line or consecutive sequence lines of one length
@@ -146,6 +152,8 @@ public:
         }
 
         pieces.push_back({ file_pos, text_pos, 0, false });
+        pieces.shrink_to_fit();
+        header_lines.shrink_to_fit();
         size = file_pos;
 
         if (section.flags & fasta_missing_final_line_end) {
@@ -310,6 +318,103 @@ public:
     {
         write_literals();
         if (range < ranges.size()) throw invalid_file();
+    }
+};
+
+/**
+ * @brief writes the symbols of ranges of the sequence text, which are passed from right to left, to their positions in
+ *        the FASTA file, with the header lines and the line ends between them; ranges that partition the sequence text
+ *        yield the whole file, so they can be written by several threads with a writer each
+ * @tparam writer_t type of the output; put(i, c) writes the byte c to the position i of the file
+ */
+template <typename writer_t>
+class fasta_backward_writer {
+private:
+    static constexpr char line_feed = char(fasta_line_feed); // the separator of the records in the sequence text
+
+    const fasta_position_map* map; // the map of the file
+    writer_t* out; // the output
+    uint64_t text_pos = 0; // the position in the sequence text of the last symbol that has been passed
+    uint64_t pos = 0; // the position in the file of the last byte that has been written
+    uint64_t k = 0; // the piece that contains pos - 1
+    uint64_t line_left = 0; // the number of symbols of the current line that have not been passed
+    bool at_separator = false; // whether the next symbol separates two records
+
+    // writes bytes[0..len-1] before pos
+    void write_literals(const char* bytes, uint64_t len)
+    {
+        while (len > 0) out->put(--pos, uint8_t(bytes[--len]));
+    }
+
+    // writes the header lines and the line ends before pos up to the next symbol, or up to the start of the file;
+    // returns whether there is a next symbol
+    bool find_symbol()
+    {
+        while (pos > 0) {
+            while (pos == map->pieces[k].file_start) k--;
+            const fasta_position_map::piece& x = map->pieces[k];
+            const uint64_t offset = pos - x.file_start;
+
+            if (x.header) {
+                write_literals(map->header_lines.data() + x.value, offset);
+                at_separator = map->pieces[k + 1].text_start > x.text_start;
+                if (at_separator) return true;
+                continue;
+            }
+
+            const uint64_t column = (offset - 1) % (x.value + map->line_end.size()) + 1;
+            if (column > x.value) write_literals(map->line_end.data(), column - x.value);
+            line_left = std::min(column, x.value);
+            if (line_left > 0) return true;
+        }
+
+        return false;
+    }
+
+    // starts a range of the sequence text
+    void start_range(uint64_t end)
+    {
+        pos = map->file_position(end);
+        if (pos > 0) k = map->piece_at(pos - 1);
+        line_left = 0;
+        at_separator = false;
+    }
+
+public:
+    /**
+     * @brief creates a writer
+     * @param map the map of the file
+     * @param out the output (both must stay valid while the writer is used)
+     */
+    fasta_backward_writer(const fasta_position_map& map, writer_t& out) : map(&map), out(&out) { }
+
+    /**
+     * @brief writes the symbol c at the position i of the sequence text (symbols at consecutive positions from right to
+     *        left belong to one range) and the bytes of the file between it and the next symbol of the sequence text
+     */
+    inline void put(uint64_t i, uint8_t c)
+    {
+        if (i + 1 != text_pos) start_range(i + 1);
+        text_pos = i;
+        if (line_left == 0 && !find_symbol()) throw invalid_file();
+        if ((char(c) == line_feed) != at_separator) throw invalid_file();
+
+        if (at_separator) {
+            at_separator = false;
+        } else {
+            out->put(--pos, c);
+            line_left--;
+        }
+
+        if (i == 0) finish_start();
+    }
+
+    // writes the bytes of the file before the first symbol of the sequence text (called by put); if the sequence text is
+    // empty, it has to be called instead of put
+    void finish_start()
+    {
+        if (map->text_size() == 0) start_range(0);
+        if (find_symbol()) throw invalid_file();
     }
 };
 
