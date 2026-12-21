@@ -62,6 +62,7 @@
 #include <misc/measurement.hpp>
 #include <misc/postcompressors.hpp>
 #include <misc/temp_files.hpp>
+#include <misc/threads.hpp>
 
 /** @brief what a compressor supports besides the common options */
 struct compressor_spec {
@@ -79,7 +80,7 @@ struct compressor_cli_t {
     std::string path_input_file; // <input_file>
     // compression: <base_name>.<ending>[.<postcompressor>] (see -o); -d: the restored text
     std::string path_output_file;
-    uint64_t threads = omp_get_max_threads(); // -p
+    uint64_t threads = num_allowed_cpus(); // -p
     // -pc (with -d: from the ending of <input_file>); nullptr <=> the tool does not post-compress
     const postcompressor_spec* postcompressor = nullptr;
     uint64_t quality = 0; // -<quality> (or the default of the postcompressor)

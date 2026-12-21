@@ -111,7 +111,7 @@ inline void read_compressor_cli(int argc, char** argv, const compressor_spec& sp
         } else if (s == "-o") {
             path_output = args.value(s);
         } else if (s == "-p") {
-            cli.threads = args.integer(s, 1, omp_get_max_threads());
+            cli.threads = args.integer(s, 1, num_allowed_cpus());
         } else if (s == "-q") {
             cli.log = false;
         } else if (s == "-m") {

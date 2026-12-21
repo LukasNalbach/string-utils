@@ -89,6 +89,13 @@ inline const platform::cpu_mask& process_cpus()
 inline const platform::cpu_mask& allowed_cpus() { return scoped_cpus != nullptr ? *scoped_cpus : process_cpus(); }
 
 /**
+ * @brief returns the number of CPUs the calling thread may run on (see allowed_cpus), at least 1; it does not use the
+ *        OpenMP runtime, so it can also initialize a variable with static storage duration (e.g. the default of an
+ *        option)
+ */
+inline uint64_t num_allowed_cpus() { return std::max<uint64_t>(1, allowed_cpus().count()); }
+
+/**
  * @brief sets the affinity of the calling thread to a set of CPUs, if it is not already that set
  * @param cpus the CPUs (by default the CPUs the thread may run on, see allowed_cpus)
  * @return whether the affinity has been changed
