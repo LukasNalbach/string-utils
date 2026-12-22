@@ -1,5 +1,5 @@
 diff --git a/sux/bits/EliasFano.hpp b/sux/bits/EliasFano.hpp
-index 2a4c331..9e4fe87 100644
+index 2a4c331..47f53b3 100644
 --- a/sux/bits/EliasFano.hpp
 +++ b/sux/bits/EliasFano.hpp
 @@ -32,6 +32,9 @@
@@ -12,15 +12,17 @@ index 2a4c331..9e4fe87 100644
  #include <vector>
  
  namespace sux::bits {
-@@ -66,7 +69,7 @@ template <util::AllocType AT = util::AllocType::MALLOC> class EliasFano : public
+@@ -66,8 +69,8 @@ template <util::AllocType AT = util::AllocType::MALLOC> class EliasFano : public
  
  	__inline static void set(util::Vector<uint64_t, AT> &bits, const uint64_t pos) { bits[pos / 64] |= 1ULL << pos % 64; }
  
 -	__inline static uint64_t get_bits(util::Vector<uint64_t, AT> &bits, const uint64_t start, const int width) {
+-		const int start_word = start / 64;
 +	__inline static uint64_t get_bits(const util::Vector<uint64_t, AT> &bits, const uint64_t start, const int width) {
- 		const int start_word = start / 64;
++		const uint64_t start_word = start / 64;
  		const int start_bit = start % 64;
  		const int total_offset = start_bit + width;
+ 		const uint64_t result = bits[start_word] >> start_bit;
 @@ -92,6 +95,10 @@ template <util::AllocType AT = util::AllocType::MALLOC> class EliasFano : public
  	}
  
@@ -37,9 +39,7 @@ index 2a4c331..9e4fe87 100644
  	 * @param ones a list of positions of the ones in a bit vector.
  	 * @param num_bits the length (in bits) of the bit vector.
 +	 * @param threads the number of threads to use.
- 	 */
--	EliasFano(const std::vector<uint64_t> ones, const uint64_t num_bits) {
--		num_ones = ones.size();
++	 */
 +	EliasFano(const std::vector<uint64_t> &ones, const uint64_t num_bits, const uint64_t threads = 1) {
 +		build([&ones](uint64_t i) { return ones[i]; }, ones.size(), num_bits, threads);
 +	}
@@ -51,7 +51,9 @@ index 2a4c331..9e4fe87 100644
 +	 * @param num_ones the number of ones.
 +	 * @param num_bits the length (in bits) of the bit vector.
 +	 * @param threads the number of threads to use.
-+	 */
+ 	 */
+-	EliasFano(const std::vector<uint64_t> ones, const uint64_t num_bits) {
+-		num_ones = ones.size();
 +	template <typename read_fnc_t> EliasFano(read_fnc_t read, const uint64_t num_ones, const uint64_t num_bits, const uint64_t threads = 1) {
 +		build(read, num_ones, num_bits, threads);
 +	}
@@ -548,7 +550,7 @@ index c8d6c8a..e222230 100644
  
  } // namespace sux::bits
 diff --git a/sux/bits/SimpleSelectHalf.hpp b/sux/bits/SimpleSelectHalf.hpp
-index ee12a29..d3947ca 100644
+index ee12a29..b4055fa 100644
 --- a/sux/bits/SimpleSelectHalf.hpp
 +++ b/sux/bits/SimpleSelectHalf.hpp
 @@ -29,6 +29,7 @@
@@ -661,15 +663,18 @@ index ee12a29..d3947ca 100644
  #ifdef DEBUG
  		printf("Selecting %" PRId64 "\n...", rank);
  #endif
-@@ -214,7 +165,7 @@ template <util::AllocType AT = util::AllocType::MALLOC> class SimpleSelectHalf {
+@@ -214,9 +165,9 @@ template <util::AllocType AT = util::AllocType::MALLOC> class SimpleSelectHalf {
  		return word_index * 64 + select64(word, residual);
  	}
  
 -	uint64_t select(const uint64_t rank, uint64_t *const next) {
 +	uint64_t select(const uint64_t rank, uint64_t *const next) const {
  		const uint64_t s = select(rank);
- 		int curr = s / 64;
+-		int curr = s / 64;
++		uint64_t curr = s / 64;
  
+ 		uint64_t window = bits[curr] & -1ULL << s;
+ 		window &= window - 1;
 @@ -229,6 +180,12 @@ template <util::AllocType AT = util::AllocType::MALLOC> class SimpleSelectHalf {
  
  	/** Returns an estimate of the size (in bits) of this structure. */
@@ -962,7 +967,7 @@ index a9d9ba0..a2d693f 100644
  
  } // namespace sux::bits
 diff --git a/sux/bits/SimpleSelectZeroHalf.hpp b/sux/bits/SimpleSelectZeroHalf.hpp
-index 5cae7ad..0e220d6 100644
+index 5cae7ad..4d7bccb 100644
 --- a/sux/bits/SimpleSelectZeroHalf.hpp
 +++ b/sux/bits/SimpleSelectZeroHalf.hpp
 @@ -29,6 +29,7 @@
@@ -1074,15 +1079,18 @@ index 5cae7ad..0e220d6 100644
  #ifdef DEBUG
  		printf("Selecting %" PRId64 "\n...", rank);
  #endif
-@@ -214,7 +166,7 @@ template <util::AllocType AT = util::AllocType::MALLOC> class SimpleSelectZeroHa
+@@ -214,9 +166,9 @@ template <util::AllocType AT = util::AllocType::MALLOC> class SimpleSelectZeroHa
  		return word_index * 64 + select64(word, residual);
  	}
  
 -	uint64_t selectZero(const uint64_t rank, uint64_t *const next) {
 +	uint64_t selectZero(const uint64_t rank, uint64_t *const next) const {
  		const uint64_t s = selectZero(rank);
- 		int curr = s / 64;
+-		int curr = s / 64;
++		uint64_t curr = s / 64;
  
+ 		uint64_t window = ~bits[curr] & -1ULL << s;
+ 		window &= window - 1;
 @@ -229,6 +181,12 @@ template <util::AllocType AT = util::AllocType::MALLOC> class SimpleSelectZeroHa
  
  	/** Returns an estimate of the size (in bits) of this structure. */
