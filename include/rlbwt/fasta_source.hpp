@@ -78,8 +78,12 @@ private:
                 bytes = buffer.data();
             }
 
-            text.read(beg, len, bytes);
-            if (src.reverse) std::reverse(bytes, bytes + len);
+            if (src.reverse) {
+                text.read_backward(beg, len, bytes);
+                std::reverse(bytes, bytes + len);
+            } else {
+                text.read(beg, len, bytes);
+            }
 
             if (src.mapped) {
                 for (uint64_t i = 0; i < len; i++) dst[i] = src.map[bytes[i]];
@@ -175,6 +179,7 @@ public:
     std::unique_ptr<typename text_source<sym_t>::reader> new_reader() const override
     {
         if (data != nullptr) return std::make_unique<fasta_reader<memory_file>>(*this, open_memory());
+        if (reverse) return std::make_unique<fasta_reader<prefetching_reader>>(*this, prefetching_reader(path));
         return std::make_unique<fasta_reader<direct_reader>>(*this, open_file());
     }
 };

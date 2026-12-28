@@ -462,7 +462,7 @@ index 0000000..ca5a792
 +endif()
 \ No newline at end of file
 diff --git a/include/ips4o/memory.hpp b/include/ips4o/memory.hpp
-index 24777b2..979b2df 100644
+index 24777b2..715f364 100644
 --- a/include/ips4o/memory.hpp
 +++ b/include/ips4o/memory.hpp
 @@ -45,7 +45,9 @@
@@ -475,6 +475,20 @@ index 24777b2..979b2df 100644
  
  #include "ips4o_fwd.hpp"
  #include "bucket_pointers.hpp"
+@@ -193,10 +195,9 @@ struct Sorter<Cfg>::LocalData {
+ 
+     LocalData(typename Cfg::less comp, char* buffer_storage)
+         : buffers(buffer_storage), classifier(std::move(comp)) {
+-        std::random_device rdev;
+-        std::ptrdiff_t seed = rdev();
+-        if (Cfg::kIs64Bit) seed = (seed << (Cfg::kIs64Bit * 32)) | rdev();
+-        random_generator.seed(seed);
++        // a constant seed: std::random_device reads the random number generator that all cores of the CPU share, so
++        // concurrent calls would wait for each other
++        random_generator.seed(1);
+         reset();
+     }
+ 
 diff --git a/include/ips4o/parallel.hpp b/include/ips4o/parallel.hpp
 index c98576d..a9a0fd8 100644
 --- a/include/ips4o/parallel.hpp

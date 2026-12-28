@@ -648,19 +648,18 @@ public:
 };
 
 /**
- * @brief reads a file in consecutive windows (as fasta_window loads them: a window starts at the last byte of the
- *        window before it, with the byte before that) through two direct_readers: when a window is read, the window
- *        after it is read with the other reader in a background thread (std::async)
+ * @brief reads ranges of a file through two direct_readers: while a range is used, the range that is read next can be read
+ *        with the other reader in a background thread (std::async, see prefetch)
  */
-class read_ahead_reader {
+class prefetching_reader {
 public:
     // maximum number of bytes of a window (see fasta_window)
     static constexpr uint64_t block = direct_reader::block;
 
 private:
-    std::array<direct_reader, 2> readers; // the reader of the current window and the one that reads ahead
-    uint64_t current = 0; // the index of the reader of the current window
-    std::future<void> ahead; // the read of the next window into readers[1 - current] (if valid)
+    std::array<direct_reader, 2> readers; // the reader of the current range and the one that reads ahead
+    uint64_t current = 0; // the index of the reader of the current range
+    std::future<void> ahead; // the read of the next range into readers[1 - current] (if valid)
     uint64_t ahead_beg = 0, ahead_end = 0; // the bytes [ahead_beg, ahead_end) read by ahead
 
     // waits for the read ahead and switches to its reader if its bytes contain [beg, end)
@@ -672,12 +671,12 @@ private:
     }
 
 public:
-    read_ahead_reader() = default;
-    explicit read_ahead_reader(const std::string& path) : readers { direct_reader(path), direct_reader(path) } { }
-    read_ahead_reader(read_ahead_reader&& other) noexcept { *this = std::move(other); }
+    prefetching_reader() = default;
+    explicit prefetching_reader(const std::string& path) : readers { direct_reader(path), direct_reader(path) } { }
+    prefetching_reader(prefetching_reader&& other) noexcept { *this = std::move(other); }
 
-    // the window that other reads ahead is discarded and read again when it is requested
-    read_ahead_reader& operator=(read_ahead_reader&& other) noexcept
+    // the range that other reads ahead is discarded and read again when it is requested
+    prefetching_reader& operator=(prefetching_reader&& other) noexcept
     {
         if (ahead.valid()) ahead.wait();
         if (other.ahead.valid()) other.ahead.wait();
@@ -688,13 +687,53 @@ public:
         return *this;
     }
 
-    ~read_ahead_reader()
+    ~prefetching_reader()
     {
         if (ahead.valid()) ahead.wait();
     }
 
     // returns the length of the file in bytes
     uint64_t size() const { return readers[current].size(); }
+
+    /**
+     * @brief reads the bytes [beg, end) of the file
+     * @param beg [0..size()-1] first position of the range
+     * @param end [beg+1..size()] position after the last position of the range
+     * @return pointer to the first byte of the range, valid until the next call of read()
+     */
+    const uint8_t* read(uint64_t beg, uint64_t end)
+    {
+        finish_ahead(beg, end);
+        return readers[current].read(beg, end);
+    }
+
+    /**
+     * @brief starts reading the bytes [beg, end) of the file in a background thread; the next call of read() waits for them
+     * @param beg [0..size()-1] first position of the range
+     * @param end [beg+1..size()] position after the last position of the range
+     */
+    void prefetch(uint64_t beg, uint64_t end);
+};
+
+/**
+ * @brief reads a file in consecutive windows (as fasta_window loads them: a window starts at the last byte of the
+ *        window before it, with the byte before that): when a window is read, the window after it is read ahead (see
+ *        prefetching_reader)
+ */
+class read_ahead_reader {
+public:
+    // maximum number of bytes of a window (see fasta_window)
+    static constexpr uint64_t block = prefetching_reader::block;
+
+private:
+    prefetching_reader reader; // the reader of the windows
+
+public:
+    read_ahead_reader() = default;
+    explicit read_ahead_reader(const std::string& path) : reader(path) { }
+
+    // returns the length of the file in bytes
+    uint64_t size() const { return reader.size(); }
 
     /**
      * @brief reads the bytes [beg, end) of the file and starts reading the window after them, the bytes

@@ -142,12 +142,12 @@ inline uint64_t fasta_transform::walk(const uint8_t* bytes, uint64_t i, uint64_t
 }
 
 template <typename bytes_t>
-inline void fasta_window<bytes_t>::load(bytes_t& in, uint64_t pos)
+inline void fasta_window<bytes_t>::load(bytes_t& in, uint64_t pos, uint64_t len)
 {
     const uint64_t size = in.size();
     begin = pos;
     from = pos - (pos > 0 ? 1 : 0);
-    const uint64_t end = pos + std::min(bytes_t::block, size - pos);
+    const uint64_t end = pos + std::min(len, size - pos);
     n = end - from;
     bytes = in.read(from, end);
     limit = end == size ? end : end - 1;
@@ -409,14 +409,49 @@ inline uint64_t fasta_symbol_writer::body(const uint8_t* bytes, uint64_t n, uint
 }
 
 template <typename bytes_t>
-inline void fasta_text_reader<bytes_t>::seek(uint64_t pos)
+inline const fasta_sample& fasta_text_reader<bytes_t>::sample_before(uint64_t pos) const
 {
-    const fasta_sample* s = std::upper_bound(samples, samples + num_samples, pos,
-        [](uint64_t p, const fasta_sample& sample) { return p < sample.pos; }) - 1;
-    offset = s->offset;
-    next = s->pos;
-    state = state_t::from_bits(s->state);
+    return *(std::upper_bound(samples, samples + num_samples, pos,
+        [](uint64_t p, const fasta_sample& sample) { return p < sample.pos; }) - 1);
+}
+
+template <typename bytes_t>
+inline uint64_t fasta_text_reader<bytes_t>::window_bytes(const fasta_sample& from, uint64_t pos, uint64_t len) const
+{
+    // the first sample after the last symbol of the range; its byte and the byte after it are the last ones of the window
+    const fasta_sample* to = std::upper_bound(&from, samples + num_samples, pos + len - 1,
+        [](uint64_t p, const fasta_sample& sample) { return p < sample.pos; });
+    const uint64_t bytes = (to == samples + num_samples ? file.size() : std::min(file.size(), to->offset + 2)) - from.offset;
+    return bytes / max_blocks <= bytes_t::block ? std::max<uint64_t>(bytes, 2) : bytes_t::block;
+}
+
+template <typename bytes_t>
+inline void fasta_text_reader<bytes_t>::seek(uint64_t pos, uint64_t len)
+{
+    const fasta_sample& s = sample_before(pos);
+    offset = s.offset;
+    next = s.pos;
+    state = state_t::from_bits(s.state);
+    if (len != 0 && offset < file.size()) window.load(file, offset, window_bytes(s, pos, len));
+}
+
+template <typename bytes_t>
+inline void fasta_text_reader<bytes_t>::read_backward(uint64_t pos, uint64_t len, uint8_t* dst)
+{
+    if (pos != next) seek(pos, len);
+
+    if constexpr (requires { file.prefetch(pos, len); }) {
+        if (pos != 0 && len != 0) {
+            // the window of the next read (see fasta_window::load)
+            const uint64_t next_len = std::min(pos, len);
+            const fasta_sample& s = sample_before(pos - next_len);
+            const uint64_t end = std::min(file.size(), s.offset + window_bytes(s, pos - next_len, next_len));
+            file.prefetch(s.offset - (s.offset > 0 ? 1 : 0), end);
+        }
+    }
+
     if (next < pos) scan(pos - next, nullptr);
+    scan(len, dst);
 }
 
 template <typename bytes_t>

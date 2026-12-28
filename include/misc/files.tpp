@@ -500,19 +500,20 @@ inline bool direct_positioned_file::close_file()
     return ok;
 }
 
+inline void prefetching_reader::prefetch(uint64_t beg, uint64_t end)
+{
+    if (ahead.valid()) ahead.get();
+    ahead_beg = beg;
+    ahead_end = end;
+    direct_reader& next = readers[1 - current];
+    ahead = std::async(std::launch::async, [&next, beg, end] { next.read(beg, end); });
+}
+
 inline const uint8_t* read_ahead_reader::read(uint64_t beg, uint64_t end)
 {
-    finish_ahead(beg, end);
-    const uint8_t* bytes = readers[current].read(beg, end);
+    const uint8_t* bytes = reader.read(beg, end);
     const uint64_t n = size();
-
-    if (end < n) {
-        ahead_beg = end - std::min<uint64_t>(end, 2);
-        ahead_end = std::min(n, end - 1 + block);
-        direct_reader& next = readers[1 - current];
-        ahead = std::async(std::launch::async, [&next, b = ahead_beg, e = ahead_end] { next.read(b, e); });
-    }
-
+    if (end < n) reader.prefetch(end - std::min<uint64_t>(end, 2), std::min(n, end - 1 + block));
     return bytes;
 }
 

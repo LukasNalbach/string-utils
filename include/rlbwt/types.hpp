@@ -205,7 +205,7 @@ struct output_params {
 // file extensions of the output (appended to the path prefix of the output files)
 /* the runs: the sections (see run_data_section and output_params::extra_sections), then the table of contents: one
    run_data_entry per section and their number (64 bits) */
-inline constexpr const char* ext_runs = ".bwt-runs";
+inline constexpr const char* ext_runs = ".bwt-run-data";
 inline constexpr const char* ext_bwt = ".bwt"; // BWT[0..n-1] (sizeof(sym_t) bytes per symbol)
 inline constexpr const char* ext_sa = ".sa"; // SA[0..n-1] (byte_width(n) bytes per value)
 inline constexpr const char* ext_lcp = ".lcp"; // LCP[0..n-1] (byte_width(n) bytes per value)

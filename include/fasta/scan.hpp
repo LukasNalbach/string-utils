@@ -260,8 +260,9 @@ struct fasta_window {
      * @brief loads the window that starts at a position, with the byte before it
      * @param in the file
      * @param pos [0..size-1] the position
+     * @param len maximum number of bytes of the window from pos on (at least 2)
      */
-    void load(bytes_t& in, uint64_t pos);
+    void load(bytes_t& in, uint64_t pos, uint64_t len = bytes_t::block);
 
     // returns whether the bytes at pos and after it can be processed without loading another window
     bool contains(uint64_t pos) const { return bytes != nullptr && pos >= begin && pos < limit; }
@@ -459,7 +460,7 @@ struct fasta_symbol_writer {
  * @brief reads the text of a FASTA file (see fasta_transform); a read starts at the last sample at or before the
  *        position it reads (see fasta_sample), and consecutive reads of consecutive ranges continue the scan of the
  *        file
- * @tparam bytes_t type of the file (direct_reader or memory_file)
+ * @tparam bytes_t type of the file (direct_reader, prefetching_reader or memory_file)
  */
 template <typename bytes_t>
 class fasta_text_reader {
@@ -477,8 +478,20 @@ private:
     uint64_t next = std::numeric_limits<uint64_t>::max(); // position in the text of the next symbol written by scan
     state_t state; // state of the transformation before the byte at offset
 
-    // continues the scan at the last sample at or before pos and stops before the symbol at pos
-    void seek(uint64_t pos);
+    /* a read that does not continue the scan loads the bytes of the file between the samples around its range at once if
+       there are at most max_blocks * bytes_t::block of them, else it loads them in windows of bytes_t::block bytes */
+    static constexpr uint64_t max_blocks = 2;
+
+    // returns the last sample at or before pos
+    const fasta_sample& sample_before(uint64_t pos) const;
+
+    // returns the number of bytes of the window with which a read of the symbols [pos, pos + len) of the text starts at
+    // the sample from (see max_blocks)
+    uint64_t window_bytes(const fasta_sample& from, uint64_t pos, uint64_t len) const;
+
+    // continues the scan at the last sample at or before pos, with a window for a read of the symbols [pos, pos + len) of
+    // the text
+    void seek(uint64_t pos, uint64_t len);
 
     // writes the next len symbols of the text to dst (skips them, if dst is nullptr)
     void scan(uint64_t len, uint8_t* dst);
@@ -505,9 +518,19 @@ public:
      */
     void read(uint64_t pos, uint64_t len, uint8_t* dst)
     {
-        if (pos != next) seek(pos);
+        if (pos != next) seek(pos, len);
+        if (next < pos) scan(pos - next, nullptr);
         scan(len, dst);
     }
+
+    /**
+     * @brief as read, for consecutive reads of ranges from right to left: with a prefetching_reader, the bytes of the
+     *        range of (at most) len symbols before pos are read ahead
+     * @param pos the first position
+     * @param len the number of symbols
+     * @param dst the destination of at least len symbols
+     */
+    void read_backward(uint64_t pos, uint64_t len, uint8_t* dst);
 };
 
 /**

@@ -26,7 +26,7 @@ index 7bef71d..c4f6e67 100644
                                         // Only flush buffers on overflow
                                         if (buffers.isFull(bucket)) {
 diff --git a/include/ips2ra/memory.hpp b/include/ips2ra/memory.hpp
-index ddb8e79..9ef5854 100644
+index ddb8e79..9d80939 100644
 --- a/include/ips2ra/memory.hpp
 +++ b/include/ips2ra/memory.hpp
 @@ -45,7 +45,9 @@
@@ -39,6 +39,21 @@ index ddb8e79..9ef5854 100644
  
  #include "ips2ra_fwd.hpp"
  #include "bucket_pointers.hpp"
+@@ -193,11 +195,9 @@ struct Sorter<Cfg>::LocalData {
+ 
+     LocalData(typename Cfg::Extractor extractor, char* buffer_storage)
+         : buffers(buffer_storage), classifier(std::move(extractor)) {
+-        std::random_device rdev;
+-        std::ptrdiff_t seed = rdev();
+-        if (Cfg::kIs64Bit)
+-            seed = (seed << (Cfg::kIs64Bit * 32)) | rdev();
+-        random_generator.seed(seed);
++        // a constant seed: std::random_device reads the random number generator that all cores of the CPU share, so
++        // concurrent calls would wait for each other
++        random_generator.seed(1);
+         reset();
+     }
+ 
 diff --git a/include/ips2ra/parallel.hpp b/include/ips2ra/parallel.hpp
 index 5aaa32b..b97f7fe 100644
 --- a/include/ips2ra/parallel.hpp
