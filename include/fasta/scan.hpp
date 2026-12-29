@@ -245,7 +245,7 @@ public:
 
 /**
  * @brief a window of consecutive bytes of a FASTA file and the byte before them
- * @tparam bytes_t type of the file (direct_reader or memory_file)
+ * @tparam bytes_t type of the file (input_reader, direct_reader or memory_file)
  */
 template <typename bytes_t>
 struct fasta_window {
@@ -393,7 +393,7 @@ public:
 /**
  * @brief applies the transformation to a byte range of a FASTA file, which can start and end inside a line; the
  *        lines are passed to the chunk (see the line events of fasta_chunk)
- * @tparam bytes_t type of the file (direct_reader or memory_file)
+ * @tparam bytes_t type of the file (input_reader, direct_reader or memory_file)
  * @tparam chunk_t type of the result (derived from fasta_chunk)
  * @param in the file
  * @param begin first byte of the range
@@ -417,7 +417,7 @@ inline void scan_fasta_range(bytes_t& in, uint64_t begin, uint64_t end, const fa
  *        differs from the state at the end of the chunk before it is scanned again. Then the chunks are appended to
  *        the text in the order of their positions (see append_fasta_chunk).
  * @tparam chunk_t type of the result of a chunk (derived from fasta_chunk)
- * @param open returns a new reader of the file (a direct_reader or a memory_file)
+ * @param open returns a new reader of the file (an input_reader, a direct_reader or a memory_file)
  * @param transform the transformation
  * @param prm parameters; if sample_period != 0, the first sample is at position 0
  * @param merge called as merge(chunk, shift) for each chunk in the order of their positions, after the chunk has
@@ -460,7 +460,7 @@ struct fasta_symbol_writer {
  * @brief reads the text of a FASTA file (see fasta_transform); a read starts at the last sample at or before the
  *        position it reads (see fasta_sample), and consecutive reads of consecutive ranges continue the scan of the
  *        file
- * @tparam bytes_t type of the file (direct_reader, prefetching_reader or memory_file)
+ * @tparam bytes_t type of the file (input_reader, direct_reader, prefetching_reader or memory_file)
  */
 template <typename bytes_t>
 class fasta_text_reader {
@@ -606,7 +606,7 @@ inline fasta_range_bound fasta_range_start(bytes_t& in, uint64_t pos, uint64_t l
  * @brief returns the starts of ranges of a FASTA file (see fasta_range_start): the start of the line containing
  *        positions[i] is searched backward down to positions[i - 1] only, then the starts of the lines are taken over
  *        from the positions before, so each byte of the file is searched at most once
- * @param open returns a new reader of the file (a direct_reader or a memory_file)
+ * @param open returns a new reader of the file (an input_reader, a direct_reader or a memory_file)
  * @param transform the transformation
  * @param positions [0..q-1] the offsets in increasing order (positions[0] = 0, the start of the first range)
  * @param num_threads the number of threads
@@ -620,7 +620,7 @@ inline std::vector<fasta_range_bound> fasta_range_starts(open_fnc_t open, const 
  * @brief reads the text of a FASTA file from the start of a range on (see fasta_range_start) in blocks: first the text
  *        of the range, whose length, samples and line events are added to a chunk (see scan_fasta_range; not the
  *        symbol frequencies, see fasta_range_scanner), then the text after the range; no block contains symbols of both
- * @tparam bytes_t type of the file (direct_reader or memory_file)
+ * @tparam bytes_t type of the file (input_reader, direct_reader or memory_file)
  * @tparam chunk_t type of the chunk (derived from fasta_chunk)
  */
 template <typename bytes_t, typename chunk_t = fasta_chunk>

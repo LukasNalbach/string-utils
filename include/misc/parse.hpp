@@ -38,6 +38,14 @@
 #include <string_view>
 #include <system_error>
 
+#ifdef __APPLE__
+#include <xlocale.h>
+
+#include <cerrno>
+#include <cmath>
+#include <string>
+#endif
+
 /**
  * @brief parses a decimal number with a point as the decimal separator, independently of the locale (std::stod and
  *        std::strtod use the separator of LC_NUMERIC)
@@ -47,9 +55,22 @@
  */
 inline bool parse_double(std::string_view text, double& value)
 {
+    if (text.empty()) return false;
+
+#ifdef __APPLE__
+    // std::from_chars for double needs macOS 26; strtod_l also reads leading spaces, a + and hexadecimal numbers
+    if (text.find_first_of(" \t\n\v\f\r+") == 0 || text.find_first_of("xX") != std::string_view::npos) return false;
+    const std::string number(text);
+    char* stop = nullptr;
+    errno = 0;
+    value = strtod_l(number.c_str(), &stop, LC_C_LOCALE);
+    const bool out_of_range = errno == ERANGE && (value == 0 || std::isinf(value));
+    return !out_of_range && stop == number.c_str() + number.size();
+#else
     const char* end = text.data() + text.size();
     const auto [stop, error] = std::from_chars(text.data(), end, value);
-    return !text.empty() && error == std::errc() && stop == end;
+    return error == std::errc() && stop == end;
+#endif
 }
 
 /**

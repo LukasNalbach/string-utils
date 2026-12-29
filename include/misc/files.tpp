@@ -500,23 +500,6 @@ inline bool direct_positioned_file::close_file()
     return ok;
 }
 
-inline void prefetching_reader::prefetch(uint64_t beg, uint64_t end)
-{
-    if (ahead.valid()) ahead.get();
-    ahead_beg = beg;
-    ahead_end = end;
-    direct_reader& next = readers[1 - current];
-    ahead = std::async(std::launch::async, [&next, beg, end] { next.read(beg, end); });
-}
-
-inline const uint8_t* read_ahead_reader::read(uint64_t beg, uint64_t end)
-{
-    const uint8_t* bytes = reader.read(beg, end);
-    const uint64_t n = size();
-    if (end < n) reader.prefetch(end - std::min<uint64_t>(end, 2), std::min(n, end - 1 + block));
-    return bytes;
-}
-
 inline void parallel_output_file::write(const void* data, uint64_t size, uint64_t offset)
 {
     const uint8_t* bytes = (const uint8_t*) data;

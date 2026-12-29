@@ -58,6 +58,7 @@
 #include <misc/cli_help.hpp>
 #include <misc/extraction.hpp>
 #include <misc/files.hpp>
+#include <misc/input_reader.hpp>
 #include <misc/log.hpp>
 #include <misc/measurement.hpp>
 #include <misc/postcompressors.hpp>

@@ -38,6 +38,7 @@
 #include <omp.h>
 
 #include <coding/byte_codes.hpp>
+#include "test-compressed-input.hpp"
 #include "test-fasta.hpp"
 #include "test-fuzz.hpp"
 
@@ -50,6 +51,10 @@ thread_local std::mt19937_64 gen(test_seed() + omp_get_thread_num());
 uint64_t max_input_size = 20000;
 // smallest value run_fuzz reduces max_input_size to
 constexpr uint64_t min_input_size = 64;
+
+// the largest length of the text of a random input file: several parts of a gzip file that are indexed on their own (see
+// gzip_index); adjusted by run_fuzz
+uint64_t max_input_file_size = 16 * input_reader::block;
 
 // a text with random access (see extract_range)
 struct plain_text {
@@ -70,4 +75,11 @@ TEST(test_string_utils, fasta)
                 [](const std::string& T) { return plain_text { T }; }, gen);
         }, true }
     }, fuzz_iterations(), &max_input_size, min_input_size);
+}
+
+TEST(test_string_utils, input_files)
+{
+    run_fuzz("input-files", {
+        { "random-files", [](uint64_t) { verify_random_input_file(max_input_file_size, gen); }, true }
+    }, fuzz_iterations(), &max_input_file_size, min_input_size);
 }

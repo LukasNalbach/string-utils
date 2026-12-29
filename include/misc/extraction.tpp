@@ -246,7 +246,8 @@ inline void extract_phrases_to_file(const parsing_t& parsing, const std::vector<
             uint64_t progress_pending = 0;
 
             for (; i < group_end; i++) {
-                const auto& [position, length] = ranges[i];
+                const uint64_t position = ranges[i].first;
+                const uint64_t length = ranges[i].second;
                 const uint64_t range_file = output_pos;
 
                 auto copy_materialized = [&](uint64_t source, char* destination, uint64_t count) {

@@ -209,7 +209,7 @@ struct cache_aligned_no_init_allocator {
     template <typename U> struct rebind { using other = cache_aligned_no_init_allocator<U>; };
 
     T* allocate(size_t num) { return static_cast<T*>(::operator new(num * sizeof(T), std::align_val_t(alignment))); }
-    void deallocate(T* ptr, size_t num) { ::operator delete(ptr, num * sizeof(T), std::align_val_t(alignment)); }
+    void deallocate(T* ptr, size_t) { ::operator delete(ptr, std::align_val_t(alignment)); }
     template <typename U> void construct(U* ptr) noexcept { ::new (static_cast<void*>(ptr)) U; }
     template <typename U, typename... args_t> void construct(U* ptr, args_t&&... args) { ::new (static_cast<void*>(ptr)) U(std::forward<args_t>(args)...); }
     bool operator==(const cache_aligned_no_init_allocator&) const { return true; }

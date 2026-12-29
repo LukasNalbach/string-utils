@@ -182,7 +182,10 @@ function(string_utils_add_components)
 
       add_library(string_utils_test INTERFACE)
       target_include_directories(string_utils_test INTERFACE "${source_dir}/tests/")
-      target_link_libraries(string_utils_test INTERFACE string_utils gtest_main)
+      # the compressed files of the tests (see tests/test-compressed-input.hpp)
+      add_library(string_utils_test_agc STATIC EXCLUDE_FROM_ALL "${source_dir}/tests/test-agc-archive.cpp")
+      target_link_libraries(string_utils_test_agc PRIVATE string_utils agc zlib-ng gtest)
+      target_link_libraries(string_utils_test INTERFACE string_utils gtest_main string_utils_test_agc zlib-ng)
 
       if(STRING_UTILS_FAST_TESTS)
         target_compile_options(string_utils_test INTERFACE -O0)

@@ -26,3 +26,11 @@
 [submodule "external/googletest"]
 	path = external/googletest
 	url = https://github.com/google/googletest.git
+[submodule "external/librapidarchive"]
+	path = external/librapidarchive
+	url = https://github.com/mxmlnkn/librapidarchive.git
+	shallow = true
+[submodule "external/agc"]
+	path = external/agc
+	url = https://github.com/refresh-bio/agc.git
+	shallow = true

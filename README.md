@@ -3,9 +3,10 @@
 This repository contains C++20 headers, data structures, CMake functions and test helpers for programs that process
 large strings and integer arrays, together with the third-party libraries they use.
 
-- [include/misc/](include/misc/): file I/O with `O_DIRECT` and temporary files, logging of phases with time, memory and
-  progress, measurement files, parallel sorting (ips4o, ips2ra), packed 24- to 56-bit integers, hashing, memory and
-  thread helpers, a platform layer for Linux and Windows, and helpers for command-line tools.
+- [include/misc/](include/misc/): file I/O with `O_DIRECT` and temporary files, random access to the uncompressed bytes
+  of gzip files, BGZF files and AGC archives, logging of phases with time, memory and progress, measurement files,
+  parallel sorting (ips4o, ips2ra), packed 24- to 56-bit integers, hashing, memory and thread helpers, a platform layer
+  for Linux and Windows, and helpers for command-line tools.
 - [include/rlbwt/](include/rlbwt/): the runs file of a run-length encoded BWT with SA and LCP samples (a plain and a
   compressed format), its writer and its readers (sequential, with random access on the disk and in RAM), and the
   texts a construction reads: files, FASTA files and texts in memory, with their bytes mapped to symbols that are at
@@ -16,15 +17,18 @@ large strings and integer arrays, together with the third-party libraries they u
 - [include/coding/](include/coding/): a binary arithmetic coder with context mixing and variable-length integers.
 - [include/data_structures/](include/data_structures/): plain and Elias-Fano coded bit vectors with rank and select,
   interleaved bit-aligned vectors, a range minimum query tree and a segmented vector.
-- [tests/](tests/): helpers for tests with random inputs (also random FASTA files), reference implementations of the
-  suffix array, the LCP array and range minimum queries, and the tests of the FASTA code.
+- [tests/](tests/): helpers for tests with random inputs (also random FASTA files, gzip files and AGC archives), reference
+  implementations of the suffix array, the LCP array and range minimum queries, and the tests of the FASTA code and of
+  the input files.
 - [external/](external/): the submodules [sdsl-lite](https://github.com/simongog/sdsl-lite),
   [sux](https://github.com/vigna/sux), [malloc_count](https://github.com/ByteHamster-etc/malloc_count),
   [ips4o](https://github.com/ips4o/ips4o), [ips2ra](https://github.com/ips4o/ips2ra),
   [libsais](https://github.com/IlyaGrebnov/libsais), [gtl](https://github.com/greg7mdp/gtl),
-  [emhash](https://github.com/ktprime/emhash) and [googletest](https://github.com/google/googletest).
+  [emhash](https://github.com/ktprime/emhash), [librapidarchive](https://github.com/mxmlnkn/librapidarchive) (with
+  zlib-ng), [agc](https://github.com/refresh-bio/agc) (with zstd) and [googletest](https://github.com/google/googletest).
 
 The code builds on Linux with GCC or Clang, on macOS with Apple Clang and on Windows with Clang or MinGW-w64.
+`src/gzip_index.cpp` is compiled as C++23.
 
 ## Build
 
@@ -41,7 +45,7 @@ tests (`build/tests/test-string-utils`) only with `-DSTRING_UTILS_BUILD_TESTS=ON
 ### macOS
 
 Apple Clang has no OpenMP runtime, so install LLVM's `libomp` and the build tools with [Homebrew](https://brew.sh)
-(Xcode or the Command Line Tools, `xcode-select --install`, provide the compiler):
+(Xcode or the Command Line Tools, version 26 or later, `xcode-select --install`, provide the compiler):
 
 ```shell
 brew install libomp cmake ninja
@@ -98,7 +102,7 @@ The options and environment variables start with the prefix of the top-level pro
 | `<prefix>_USE_MALLOC_COUNT` | `ON` | measure the peak memory usage with malloc_count |
 | `<prefix>_EXTERN_TEMPLATES` | `ON` | compile the template instantiations once in a library |
 | `<prefix>_MARCH_NATIVE` | `ON` | compile for the host CPU (`-march=native`) |
-| `<prefix>_STATIC_RUNTIME` | `ON` | Linux: link libstdc++, libgcc, libatomic and the OpenMP runtime statically, if they are installed as static libraries |
+| `<prefix>_STATIC_RUNTIME` | `ON` | Linux: link libstdc++, libgcc, libatomic and the OpenMP runtime statically, macOS: libomp, if they are installed as static libraries |
 | `<prefix>_STATIC_LIBC` | `OFF` | Linux: link the executables fully statically, also with the C library (malloc_count then counts through the linker option `--wrap`) |
 | `<prefix>_MARCH` | empty | without `<prefix>_MARCH_NATIVE`: compile with `-march=<value>`, e.g. `x86-64-v2` or `x86-64-v3`; the executables of such an x86-64 level check the CPU before `main` (`src/cpu_check.cpp`) |
 | `<prefix>_ENABLE_LTO` | `OFF` | link-time optimization of the executables |

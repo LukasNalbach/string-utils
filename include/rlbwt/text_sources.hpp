@@ -43,11 +43,14 @@
 
 #include <rlbwt/types.hpp>
 #include <misc/files.hpp>
+#include <misc/input_reader.hpp>
 
 namespace rlbwt {
 
 // the readers of a file_source and of a memory_source (defined at the end of this file)
 template <typename sym_t>
+class decoded_symbols;
+template <typename sym_t, typename file_t>
 class file_reader;
 template <typename sym_t>
 class memory_reader;
@@ -61,6 +64,7 @@ class file_source : public text_source<sym_t> {
 private:
     std::string path; // path of the file
     uint64_t n = 0; // n, the number of symbols in the file
+    bool compressed = false; // true <=> the file is compressed (see input_reader)
     bool reverse = false; // true <=> the text is the reversed file
     bool mapped = false; // true <=> map is applied to each byte
     // the map of the bytes: [0..255] map[c] = text symbol of byte c (only used if mapped)
@@ -76,9 +80,8 @@ public:
     file_source(const std::string& path, bool reverse = false, const std::array<uint8_t, 256>* map = nullptr)
         : path(path), reverse(reverse), mapped(map != nullptr)
     {
-        std::error_code ec;
-        const uint64_t bytes = std::filesystem::file_size(path, ec);
-        if (ec) throw std::runtime_error("cannot read " + path);
+        const uint64_t bytes = input_file_size(path);
+        compressed = format_of_input(path) != input_format::plain;
         if (bytes % sizeof(sym_t) != 0)
             throw std::invalid_argument("the file size is not a multiple of the symbol width");
         if (mapped && sizeof(sym_t) != 1)
@@ -91,7 +94,9 @@ public:
 
     std::unique_ptr<typename text_source<sym_t>::reader> new_reader() const override
     {
-        return std::make_unique<file_reader<sym_t>>(path, n, reverse, mapped ? &map : nullptr);
+        const std::array<uint8_t, 256>* map_ptr = mapped ? &map : nullptr;
+        if (compressed) return std::make_unique<file_reader<sym_t, decoded_symbols<sym_t>>>(path, n, reverse, map_ptr);
+        return std::make_unique<file_reader<sym_t, array_file_reader>>(path, n, reverse, map_ptr);
     }
 };
 
@@ -126,11 +131,42 @@ public:
 
 namespace rlbwt {
 
-// a reader of a file_source; it reads read_block_size bytes at once
+// the symbols of a compressed file, with the interface of array_file_reader
 template <typename sym_t>
+class decoded_symbols {
+private:
+    input_reader file; // the reader of the file
+
+public:
+    // opens a file (the width of the symbols and the number of bytes read at once are fixed)
+    decoded_symbols(const std::string& path, uint64_t /* width */, uint64_t /* read_bytes */) : file(path) { }
+
+    // returns the symbols [from, to), valid until the next read
+    const uint8_t* view(uint64_t from, uint64_t to) { return file.read(from * sizeof(sym_t), to * sizeof(sym_t)); }
+
+    // copies the symbols [from, to) to dst
+    void read(uint64_t from, uint64_t to, void* dst)
+    {
+        // number of symbols read at once
+        constexpr uint64_t max_symbols = input_reader::block / sizeof(sym_t);
+        sym_t* out = static_cast<sym_t*>(dst);
+
+        for (uint64_t i = from; i < to; i += max_symbols) {
+            const uint64_t num = std::min(max_symbols, to - i);
+            std::memcpy(out + (i - from), view(i, i + num), num * sizeof(sym_t));
+        }
+    }
+};
+
+/**
+ * @brief a reader of a file_source; it reads read_block_size bytes at once
+ * @tparam sym_t type of the symbols
+ * @tparam file_t type of the reader of the file (array_file_reader or decoded_symbols)
+ */
+template <typename sym_t, typename file_t>
 class file_reader : public text_source<sym_t>::reader {
 private:
-    array_file_reader file; // the reader of the file
+    file_t file; // the reader of the file
     uint64_t n; // n, the number of symbols in the file
     bool reverse; // true <=> the text is the reversed file
     const std::array<uint8_t, 256>* map; // the map of the bytes of the file_source (nullptr: not mapped)

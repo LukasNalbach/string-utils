@@ -134,6 +134,8 @@ inline void read_compressor_cli(int argc, char** argv, const compressor_spec& sp
     if (args.empty()) throw usage_error("expected <input_file>");
     cli.path_input_file = args.next();
     if (!std::filesystem::exists(cli.path_input_file)) throw usage_error(cli.path_input_file + " does not exist");
+    // a compressed file is read as it is
+    set_plain_input(cli.path_input_file);
     if (!cli.path_ranges_file.empty() && !cli.decompress) throw usage_error("-ranges needs -d");
     const std::string ending = "." + std::string(spec.ending);
 

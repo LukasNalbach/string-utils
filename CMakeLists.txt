@@ -16,7 +16,10 @@ string_utils_option(EXTERN_TEMPLATES "Compile the instantiation libraries once i
 
 # the submodules of the core (string_utils); the others are downloaded by string_utils_add_components
 string_utils_fetch_submodules("${CMAKE_CURRENT_SOURCE_DIR}" PATHS
-  external/sdsl-lite external/sux external/malloc_count external/ips4o external/ips2ra)
+  external/sdsl-lite external/sux external/malloc_count external/ips4o external/ips2ra external/librapidarchive
+  external/agc)
+string_utils_fetch_submodules("${CMAKE_CURRENT_SOURCE_DIR}/external/librapidarchive" PATHS src/external/zlib-ng)
+string_utils_fetch_submodules("${CMAKE_CURRENT_SOURCE_DIR}/external/agc" PATHS 3rd_party/zstd)
 string_utils_apply_patches("${CMAKE_CURRENT_SOURCE_DIR}")
 
 set(STRING_UTILS_EXTERNAL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/external" CACHE INTERNAL
@@ -41,7 +44,15 @@ if(APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang" AND NOT OpenMP_CXX_FLAG
   list(APPEND string_utils_libomp_hints /opt/homebrew/opt/libomp /usr/local/opt/libomp /opt/local)
   find_path(STRING_UTILS_LIBOMP_INCLUDE_DIR omp.h HINTS ${string_utils_libomp_hints}
     PATH_SUFFIXES include include/libomp NO_DEFAULT_PATH)
-  find_library(STRING_UTILS_LIBOMP_LIBRARY omp HINTS ${string_utils_libomp_hints}
+
+  # the static library with <prefix>_STATIC_RUNTIME, if it is installed
+  if(STRING_UTILS_STATIC_RUNTIME)
+    set(string_utils_libomp_names libomp.a omp)
+  else()
+    set(string_utils_libomp_names omp)
+  endif()
+
+  find_library(STRING_UTILS_LIBOMP_LIBRARY NAMES ${string_utils_libomp_names} HINTS ${string_utils_libomp_hints}
     PATH_SUFFIXES lib lib/libomp NO_DEFAULT_PATH)
 
   if(STRING_UTILS_LIBOMP_INCLUDE_DIR AND STRING_UTILS_LIBOMP_LIBRARY)
@@ -144,6 +155,38 @@ target_include_directories(sdsl_core PUBLIC "${SDSL_ROOT}/include")
 add_library(sux INTERFACE)
 target_include_directories(sux INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/external/sux/")
 
+# zlib-ng with the interface of zlib (a submodule of librapidarchive); a function, such that the options stay local
+function(string_utils_add_zlib_ng)
+  set(CMAKE_MESSAGE_LOG_LEVEL WARNING)
+  set(BUILD_SHARED_LIBS OFF)
+  set(BUILD_TESTING OFF)
+  set(ZLIB_COMPAT ON)
+  set(ZLIB_ALIASES OFF)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/external/librapidarchive/src/external/zlib-ng"
+    "${CMAKE_CURRENT_BINARY_DIR}/external/zlib-ng" EXCLUDE_FROM_ALL)
+endfunction()
+
+string_utils_add_zlib_ng()
+
+# librapidarchive (headers)
+add_library(librapidarchive INTERFACE)
+target_include_directories(librapidarchive INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/external/librapidarchive/src")
+target_link_libraries(librapidarchive INTERFACE zlib-ng)
+
+# zstd (a submodule of agc)
+set(zstd_root "${CMAKE_CURRENT_SOURCE_DIR}/external/agc/3rd_party/zstd/lib")
+file(GLOB zstd_sources "${zstd_root}/common/*.c" "${zstd_root}/compress/*.c" "${zstd_root}/decompress/*.c")
+add_library(zstd STATIC EXCLUDE_FROM_ALL ${zstd_sources})
+target_include_directories(zstd PUBLIC "${zstd_root}")
+target_compile_definitions(zstd PRIVATE ZSTD_DISABLE_ASM)
+
+# the library of agc that decompresses AGC archives
+file(GLOB agc_sources "${CMAKE_CURRENT_SOURCE_DIR}/external/agc/src/common/*.cpp")
+add_library(agc STATIC EXCLUDE_FROM_ALL ${agc_sources})
+target_include_directories(agc PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/external/agc/src"
+  "${CMAKE_CURRENT_SOURCE_DIR}/external/agc/3rd_party")
+target_link_libraries(agc PUBLIC zstd)
+
 ############################# string-utils #############################
 
 set(string_utils_dependencies OpenMP::OpenMP_CXX sdsl_core ips4o ips2ra malloc_count sux)
@@ -162,6 +205,28 @@ if(STRING_UTILS_EXTERN_TEMPLATES)
 else()
   target_compile_definitions(string_utils INTERFACE STRING_UTILS_NO_EXTERN_TEMPLATES)
 endif()
+
+# the decompression of gzip files (see misc/gzip.hpp); the headers of librapidarchive need C++23
+add_library(string_utils_gzip_index STATIC EXCLUDE_FROM_ALL src/gzip_index.cpp)
+set_target_properties(string_utils_gzip_index PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
+target_include_directories(string_utils_gzip_index PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include/")
+target_link_libraries(string_utils_gzip_index PRIVATE ${string_utils_dependencies} librapidarchive)
+
+# the tables that librapidarchive computes at compile time need more steps than Clang allows by default
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  target_compile_options(string_utils_gzip_index PRIVATE -fconstexpr-steps=99000100)
+endif()
+
+add_library(string_utils_gzip STATIC EXCLUDE_FROM_ALL src/gzip_decoder.cpp)
+target_include_directories(string_utils_gzip PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include/")
+target_link_libraries(string_utils_gzip PRIVATE ${string_utils_dependencies} zlib-ng PUBLIC string_utils_gzip_index)
+target_link_libraries(string_utils INTERFACE string_utils_gzip)
+
+# the decompression of AGC archives (see misc/agc.hpp)
+add_library(string_utils_agc STATIC EXCLUDE_FROM_ALL src/agc.cpp)
+target_include_directories(string_utils_agc PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include/")
+target_link_libraries(string_utils_agc PRIVATE ${string_utils_dependencies} agc)
+target_link_libraries(string_utils INTERFACE string_utils_agc)
 
 # the Windows functions of misc/platform.hpp
 if(WIN32)
@@ -190,8 +255,8 @@ if(MINGW)
   target_link_options(string_utils INTERFACE -static)
 endif()
 
-string_utils_mark_system(sdsl_core ips4o ips2ra sux malloc_count)
-string_utils_silence_warnings(sdsl_core ips4o ips2ra sux malloc_count)
+string_utils_mark_system(sdsl_core ips4o ips2ra sux malloc_count librapidarchive zlib-ng agc zstd)
+string_utils_silence_warnings(sdsl_core ips4o ips2ra sux malloc_count zlib-ng agc zstd)
 
 # a build of string-utils alone builds all of its libraries
 if(PROJECT_IS_TOP_LEVEL)

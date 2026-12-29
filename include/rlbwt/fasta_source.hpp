@@ -45,6 +45,7 @@
 
 #include <fasta/scan.hpp>
 #include <misc/files.hpp>
+#include <misc/input_reader.hpp>
 #include <misc/log.hpp>
 #include <misc/memory.hpp>
 #include <rlbwt/types.hpp>
@@ -111,7 +112,7 @@ private:
     std::array<sym_t, 256> map {}; // [0..255] map[c] = the symbol to which the byte c of the text is mapped
 
     // returns a new reader of the bytes of the FASTA file
-    auto open_file() const { return direct_reader(path); }
+    auto open_file() const { return input_reader(path); }
     memory_file open_memory() const { return memory_file(data, data_size); }
 
     // sets the samples, the map and computes the samples if none are given, scanning the file_size bytes of the file
@@ -157,7 +158,7 @@ public:
           reverse(reverse), mapped(map != nullptr)
     {
         init([&] { return open_file(); }, map, num_threads, samples == nullptr || num_samples == 0
-            ? std::filesystem::file_size(path) : 0, log);
+            ? input_file_size(path) : 0, log);
     }
 
     /**
@@ -180,7 +181,7 @@ public:
     {
         if (data != nullptr) return std::make_unique<fasta_reader<memory_file>>(*this, open_memory());
         if (reverse) return std::make_unique<fasta_reader<prefetching_reader>>(*this, prefetching_reader(path));
-        return std::make_unique<fasta_reader<direct_reader>>(*this, open_file());
+        return std::make_unique<fasta_reader<input_reader>>(*this, open_file());
     }
 };
 

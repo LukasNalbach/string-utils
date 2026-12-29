@@ -21,7 +21,7 @@ string_utils_string_option(MARCH
   "Without MARCH_NATIVE: the value of -march, e.g. x86-64-v2 or x86-64-v3 (empty: the default of the compiler)" "")
 string_utils_option(ENABLE_LTO "Enable link-time optimization (LTO/IPO) for the executables" OFF)
 string_utils_option(STATIC_RUNTIME
-  "Linux: link libstdc++, libgcc, libatomic and the OpenMP runtime statically, if they are installed as static libraries" ON)
+  "Linux: link libstdc++, libgcc, libatomic and the OpenMP runtime statically, macOS: libomp, if they are installed as static libraries" ON)
 string_utils_option(STATIC_LIBC "Linux: link the executables fully statically, also with the C library" OFF)
 string_utils_option(FAST_TESTS "Compile the tests with -O0" OFF)
 string_utils_option(USE_CCACHE "Route the compiler through ccache when it is installed" ON)

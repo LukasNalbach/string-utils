@@ -48,6 +48,7 @@
 #include <string_view>
 
 #include <fasta/alphabet.hpp>
+#include <misc/input_reader.hpp>
 #include <misc/log.hpp>
 #include <misc/measurement.hpp>
 #include <misc/parse.hpp>
@@ -172,6 +173,14 @@ public:
         option("-A <alphabet>", "a string of symbols (default: " + (default_alphabet == fasta_default_alphabet
             ? std::string("every printable character") : std::string(default_alphabet)) + ")",
             "in the FASTA mode: the symbols kept verbatim");
+    }
+
+    // prints the options -agc-samples and -agc-exclude (see read_agc_option)
+    void option_agc_samples()
+    {
+        option("-agc-samples <names>", "names separated by commas, in which * stands for any string (default: *)",
+            "read only these samples of an AGC archive, in the order of agc listset");
+        option("-agc-exclude <names>", "as for -agc-samples (default: none)", "do not read these samples of an AGC archive");
     }
 
     /**
@@ -381,6 +390,10 @@ inline void read_measurement_option(cli_arguments& args, direct_ofstream& file, 
     if (!open_measurement_file(file, path)) throw std::runtime_error("cannot open or create " + path);
 }
 
+// the description of the compressed input files in the help texts (see input_format)
+inline const std::string compressed_input_help = "a gzip or BGZF file is decompressed while it is read, an AGC archive is "
+    "read as the FASTA file of its samples (both are detected from the content)";
+
 /** @brief the values of the option -fasta <mode> */
 enum class fasta_option { on, off, detect };
 
@@ -396,6 +409,35 @@ inline fasta_option read_fasta_option(cli_arguments& args)
     if (mode == "off") return fasta_option::off;
     if (mode == "auto") return fasta_option::detect;
     throw usage_error("-fasta expects on, off or auto");
+}
+
+/**
+ * @brief reads one of the options -agc-samples <names> and -agc-exclude <names>
+ * @param args the arguments, positioned after the option
+ * @param option the option
+ * @param samples the samples are added to it
+ * @return whether option is one of these options
+ */
+inline bool read_agc_option(cli_arguments& args, const std::string& option, agc_samples& samples)
+{
+    if (option != "-agc-samples" && option != "-agc-exclude") return false;
+    std::istringstream names(args.value(option));
+    std::string name;
+    while (std::getline(names, name, ',')) (option == "-agc-samples" ? samples.included : samples.excluded).push_back(name);
+    return true;
+}
+
+/**
+ * @brief sets the samples of an input file that are read (see set_input_samples)
+ * @param path path of the input file
+ * @param samples the samples of the options -agc-samples and -agc-exclude
+ * @throws usage_error if samples are chosen and the file is no AGC archive
+ */
+inline void choose_agc_samples(const std::string& path, const agc_samples& samples)
+{
+    if (samples.all()) return;
+    if (format_of_input(path) != input_format::agc) throw usage_error("-agc-samples and -agc-exclude need an AGC archive");
+    set_input_samples(path, samples);
 }
 
 /**
@@ -432,10 +474,10 @@ inline bool is_fasta_line_symbol(char c)
 inline bool starts_like_fasta(const std::string& path)
 {
     constexpr uint64_t max_bytes = direct_input_filebuf::buffer_length;
-    direct_ifstream in(path, std::ios_base::in, max_bytes);
-    std::string start(max_bytes, '\0');
-    in.read(start.data(), std::streamsize(max_bytes));
-    start.resize(uint64_t(in.gcount()));
+    input_reader in(path);
+    const uint64_t num_bytes = std::min(max_bytes, in.size());
+    if (num_bytes == 0) return false;
+    const std::string start(reinterpret_cast<const char*>(in.read(0, num_bytes)), num_bytes);
     if (!start.starts_with(fasta_header_start)) return false;
     uint64_t line_start = 0; // the start of the current line in start
 

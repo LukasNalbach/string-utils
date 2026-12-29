@@ -1,0 +1,101 @@
+# Builds a project that uses string-utils on Linux, Windows and macOS and runs its tests; called by the workflow
+# .github/workflows/check.yml of each project. The configuration downloads the submodules, as described in the READMEs.
+name: check a project
+
+on:
+  workflow_call:
+    inputs:
+      prefix:
+        description: the prefix of the options and environment variables of the project (STRING_UTILS_PREFIX)
+        type: string
+        required: true
+      linux:
+        description: the runner of the Linux builds
+        type: string
+        default: ubuntu-24.04
+      test-seconds:
+        description: the time limit of each tested function in seconds (<prefix>_TEST_SECONDS)
+        type: number
+        default: 2
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux GCC, id: linux-gcc, os: "${{ inputs.linux }}", shell: bash, cc: gcc, cxx: g++, march: x86-64-v3, jobs: 4 }
+          - { name: Linux Clang, id: linux-clang, os: "${{ inputs.linux }}", shell: bash, cc: clang, cxx: clang++, march: x86-64-v3, jobs: 4 }
+          - { name: Windows MinGW-w64, id: windows-mingw, os: windows-2025, shell: "msys2 {0}", cc: gcc, cxx: g++, march: x86-64-v3, jobs: 4 }
+          - { name: macOS Apple Clang, id: macos, os: macos-26, shell: bash, cc: clang, cxx: clang++, march: "", jobs: 3 }
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    env:
+      P: ${{ inputs.prefix }}
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+
+    steps:
+      - name: Keep the line ends of the files (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install the tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build ccache clang libomp-dev
+
+      - name: Install the tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install libomp ninja ccache
+
+      - name: Install the tools (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          msystem: UCRT64
+          install: git
+          pacboy: gcc:p libgomp:p libatomic:p cmake:p ninja:p ccache:p dlfcn:p
+
+      - uses: actions/cache@v6
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.id }}-${{ github.run_id }}
+          restore-keys: ccache-${{ matrix.id }}-
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
+            -D${P}_MARCH_NATIVE=OFF -D${P}_MARCH=${{ matrix.march }} -D${P}_ENABLE_LTO=OFF -D${P}_BUILD_TESTS=ON
+
+      - name: Show the log of the failed configuration
+        if: failure()
+        run: tail -n 400 build/CMakeFiles/CMakeConfigureLog.yaml
+
+      - name: Build
+        run: cmake --build build --parallel ${{ matrix.jobs }}
+
+      - name: Test
+        run: |
+          export ${P}_TEST_SECONDS=${{ inputs.test-seconds }}
+          failed=0
+          for t in build/tests/test[-_]*; do
+            if [ ! -f "$t" ] || [ ! -x "$t" ]; then continue; fi
+            echo "::group::$t"
+            "$t" || { echo "::error::$t failed"; failed=1; }
+            echo "::endgroup::"
+          done
+          exit $failed

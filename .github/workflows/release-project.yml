@@ -1,0 +1,138 @@
+# Builds the packages of a release of a project that uses string-utils (see scripts/build-release.sh) on Linux, Windows and
+# macOS, tests them and creates a draft of the release, which has to be published by hand; called by the workflow
+# .github/workflows/release.yml of each project. Each package is tested with .github/test-package.sh <directory of the
+# package>, and the text of the release is .github/release-notes.md (@COMMIT@ is replaced by the commit).
+name: release a project
+
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: the name and tag of the release
+        type: string
+        required: true
+      prefix:
+        description: the prefix of the options of the project (STRING_UTILS_PREFIX)
+        type: string
+        required: true
+      linux:
+        description: the runner of the Linux build
+        type: string
+        default: ubuntu-24.04
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, id: linux, os: "${{ inputs.linux }}", shell: bash }
+          - { name: Windows, id: windows, os: windows-2025, shell: "msys2 {0}" }
+          - { name: macOS, id: macos, os: macos-15, shell: bash }
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    env:
+      NAME: ${{ inputs.name }}
+      P: ${{ inputs.prefix }}
+      PROJECT: ${{ github.event.repository.name }}
+      MACOSX_DEPLOYMENT_TARGET: "15.0"
+
+    steps:
+      - name: Keep the line ends of the files (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: git config --global core.autocrlf false
+
+      # the packages have the name of the directory of the clone
+      - uses: actions/checkout@v7
+        with:
+          path: ${{ github.event.repository.name }}
+          persist-credentials: false
+
+      - name: Install the tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build
+
+      - name: Install the tools (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app # the default version lacks std::jthread
+          brew install libomp ninja
+
+      - name: Install the tools (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          msystem: UCRT64
+          install: git zip unzip diffutils
+          pacboy: gcc:p libgomp:p libatomic:p cmake:p ninja:p dlfcn:p
+
+      - name: Download the submodules
+        run: cmake -S "$PROJECT" -B download -G Ninja -DCMAKE_BUILD_TYPE=Release -D${P}_MARCH_NATIVE=OFF -D${P}_BUILD_TESTS=ON
+
+      - name: Build the packages
+        run: bash "$PROJECT/external/string-utils/scripts/build-release.sh" "$PROJECT" "$NAME"
+
+      - name: Test the packages
+        run: |
+          mkdir unpacked
+          for f in *-release-"$NAME"/*; do
+            case $f in
+              *-source.tar.gz) ;;
+              *.tar.gz) tar -xzf "$f" -C unpacked ;;
+              *.zip) unzip -q "$f" -d unpacked ;;
+            esac
+          done
+          for package in "$PWD"/unpacked/*/; do
+            echo "== $package"
+            bash "$PROJECT/.github/test-package.sh" "$package"
+          done
+
+      - name: Keep the sources of one build only
+        if: runner.os != 'Linux'
+        run: rm *-release-"$NAME"/*-source.tar.gz
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.id }}
+          path: |
+            *-release-*/*.tar.gz
+            *-release-*/*.zip
+          compression-level: 0
+          if-no-files-found: error
+
+  draft:
+    name: Draft of the release
+    needs: packages
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      NAME: ${{ inputs.name }}
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+
+      - name: Create the draft
+        run: |
+          mkdir files
+          find artifacts -type f -exec mv {} files/ \;
+          (cd files && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
+          sed "s/@COMMIT@/${GITHUB_SHA::7}/" .github/release-notes.md > notes.md
+          gh release create "$NAME" files/* --draft --title "$NAME" --target "$GITHUB_SHA" --notes-file notes.md

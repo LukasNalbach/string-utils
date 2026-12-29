@@ -38,6 +38,7 @@
 
 #include <fasta/scan.hpp>
 #include <misc/files.hpp>
+#include <misc/input_reader.hpp>
 #include <misc/log.hpp>
 #include <rlbwt/byte_map.hpp>
 #include <rlbwt/fasta_source.hpp>
@@ -81,8 +82,8 @@ auto build_byte_file(const std::string& path, const fasta_transform* fasta, bool
     }
 
     log_phase_start(log, time, "scanning the FASTA file");
-    phase_progress progress(log, direct_reader(path).size());
-    const fasta_scan scan = scan_fasta_lines<fasta_chunk>([&] { return direct_reader(path); }, *fasta,
+    phase_progress progress(log, input_file_size(path));
+    const fasta_scan scan = scan_fasta_lines<fasta_chunk>([&] { return input_reader(path); }, *fasta,
         { .num_threads = num_threads, .progress = &progress }, [](auto&&...) { });
     progress.finish();
     log_phase_end(log, time);
