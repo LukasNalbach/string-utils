@@ -23,7 +23,8 @@ jobs:
     steps:
       - run: |
           [ "$(gh api "repos/$GH_REPO/commits/$BRANCH" --jq .sha)" = "$COMMIT" ] || exit 0
-          started=$(gh api "repos/$GH_REPO/actions/runs/$RUN/jobs" --paginate \
-            --jq '.jobs[] | select(.conclusion == "cancelled" and (.runner_name // "") != "") | .name')
-          [ -z "$started" ] || exit 0
+          jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN/jobs" --paginate --jq '.jobs[] | [.conclusion, .runner_name // ""] | @tsv')
+          # a job without a runner is cancelled, but its run ends with the conclusion failure
+          grep -q "^failure" <<< "$jobs" && exit 0
+          grep -qP "^cancelled\t." <<< "$jobs" && exit 0
           gh run rerun "$RUN" --failed

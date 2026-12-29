@@ -197,7 +197,6 @@ jobs:
         run: |
           mkdir files
           find artifacts -type f -exec mv {} files/ \;
-          (cd files && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
           {
             sed "s/@COMMIT@/${COMMIT::7}/" .github/release-notes.md
             printf '\n## Changes since %s\n\n' "$LAST"

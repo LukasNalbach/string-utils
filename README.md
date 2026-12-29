@@ -117,17 +117,24 @@ The options and environment variables start with the prefix of the top-level pro
 
 ## Releases
 
-`scripts/build-release.sh <clone> <name> [<level>...]` builds the files for a release of a project that uses
-string-utils on the current platform. For each x86-64 level
-(default `x86-64-v2` and `x86-64-v3`), it packs the executables in `cli/` of the build directory with `README.md`,
-`LICENSE` and the license files of the submodules; on Linux, the executables are linked fully statically
-(`<prefix>_STATIC_LIBC`), and the package names the version of the C library and contains its license. It also packs the sources with all submodules, which the source
-archives of GitHub lack, and writes `SHA256SUMS`. The files go to `<project>-release-<name>/` next to the clone; in a
-project, the script is `external/string-utils/scripts/build-release.sh`.
+### Building the files of a release
 
-The workflow [release-project.yml](.github/workflows/release-project.yml) builds, tests and publishes the releases of the
-projects on GitHub: each new commit on the main branch that passes the tests and changes more than the documentation gets
-a release with packages for Linux, Windows and macOS.
+`scripts/build-release.sh <clone> <name> [<level>...]` builds the files of a release on the current platform. In a
+project that uses string-utils, the script is `external/string-utils/scripts/build-release.sh`. It writes these files to
+the directory `<project>-release-<name>/` next to the clone:
+
+- one package per x86-64 level (default: `x86-64-v2` and `x86-64-v3`) with the executables from `cli/` of the build
+  directory, `README.md`, `LICENSE` and the licenses of the submodules
+- an archive of the source code with all submodules, because the source archives of GitHub do not contain the submodules
+
+On Linux, the C library is linked statically into the executables (`<prefix>_STATIC_LIBC`), so the packages for Linux
+also contain the license of the C library.
+
+### Automatic releases on GitHub
+
+The workflow [release-project.yml](.github/workflows/release-project.yml) builds, tests and publishes the releases of
+the projects. It runs after each commit on the main branch that passes the tests, and it publishes a release with
+packages for Linux, Windows and macOS. If a commit changes only the documentation, there is no new release.
 
 ## Patches
 

@@ -9,7 +9,6 @@
 #       Linux (<prefix>_STATIC_LIBC), MinGW-w64 on Windows (MSYS2, environment UCRT64) and libomp of Homebrew on macOS
 #   <project>-<name>-source.tar.gz   the sources with all checked-out submodules (the archives of their commits, without
 #       the changes the configuration applies), which the source archives of GitHub lack
-#   SHA256SUMS
 # <project> is the name of the directory of the clone in lower case, and the options of the build are those with the
 # prefix that the project sets as STRING_UTILS_PREFIX. The files are built from the commits checked out in the clone.
 # The submodules are those that are checked out in the clone; the configuration of a build with the tests downloads all that
@@ -111,7 +110,4 @@ for level in "${LEVELS[@]}"; do
     echo "$pkg"
 done
 
-cd "$OUT"
-FILES=$(ls ./*.tar.gz ./*.zip 2> /dev/null || true)
-if command -v sha256sum > /dev/null; then sha256sum $FILES > SHA256SUMS; else shasum -a 256 $FILES > SHA256SUMS; fi
 echo "release files in $OUT"
