@@ -1,14 +1,17 @@
-# Builds the packages of a release of a project that uses string-utils (see scripts/build-release.sh) on Linux, Windows and
-# macOS, tests them and creates a draft of the release, which has to be published by hand; called by the workflow
-# .github/workflows/release.yml of each project. Each package is tested with .github/test-package.sh <directory of the
-# package>, and the text of the release is .github/release-notes.md (@COMMIT@ is replaced by the commit).
+# Builds the packages of a release of a project that uses string-utils (see scripts/build-release.sh) on Linux
+# (x86-64-v2 and x86-64-v3), Windows (x86-64-v2 and x86-64-v3) and macOS (arm64 and x86-64-v3), tests them and publishes
+# the release; called by the workflow .github/workflows/release.yml of each project. Nothing is built if only
+# documentation has changed since the last release. The name of the release is the date; further releases on the same
+# day end with -2, -3, ... Each package is tested with .github/test-package.sh <directory of the package>. The text of
+# the release is .github/release-notes.md (@COMMIT@ is replaced by the commit), followed by the messages of the commits
+# since the last release.
 name: release a project
 
 on:
   workflow_call:
     inputs:
-      name:
-        description: the name and tag of the release
+      commit:
+        description: the commit that is released
         type: string
         required: true
       prefix:
@@ -24,8 +27,44 @@ permissions:
   contents: read
 
 jobs:
+  name:
+    name: Name of the release
+    runs-on: ubuntu-24.04
+    outputs:
+      name: ${{ steps.name.outputs.name }}
+      last: ${{ steps.name.outputs.last }}
+    env:
+      COMMIT: ${{ inputs.commit }}
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # the output name stays empty if nothing has to be released
+      - id: name
+        run: |
+          last=$(gh release view --json tagName --jq .tagName)
+          echo "last=$last" >> "$GITHUB_OUTPUT"
+          if ! git diff --name-only "$last" "$COMMIT" | grep -qvE '\.md$|^CITATION\.|^\.github/|^docs/'; then
+            echo "only documentation has changed since $last"
+            exit 0
+          fi
+          today=$(date -u +%F)
+          name=$today
+          for ((i = 2; ; i++)); do
+            git show-ref --quiet --tags "$name" || break
+            name=$today-$i
+          done
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
   packages:
     name: ${{ matrix.name }}
+    needs: name
+    if: needs.name.outputs.name != ''
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
     strategy:
@@ -34,12 +73,13 @@ jobs:
         include:
           - { name: Linux, id: linux, os: "${{ inputs.linux }}", shell: bash }
           - { name: Windows, id: windows, os: windows-2025, shell: "msys2 {0}" }
-          - { name: macOS, id: macos, os: macos-15, shell: bash }
+          - { name: macOS (Apple silicon), id: macos-arm64, os: macos-15, shell: bash }
+          - { name: macOS (Intel), id: macos-x86_64, os: macos-15-intel, shell: bash, levels: x86-64-v3 }
     defaults:
       run:
         shell: ${{ matrix.shell }}
     env:
-      NAME: ${{ inputs.name }}
+      NAME: ${{ needs.name.outputs.name }}
       P: ${{ inputs.prefix }}
       PROJECT: ${{ github.event.repository.name }}
       MACOSX_DEPLOYMENT_TARGET: "15.0"
@@ -53,6 +93,7 @@ jobs:
       # the packages have the name of the directory of the clone
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.commit }}
           path: ${{ github.event.repository.name }}
           persist-credentials: false
 
@@ -66,7 +107,26 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           sudo xcode-select -s /Applications/Xcode_26.3.app # the default version lacks std::jthread
-          brew install libomp ninja
+          [ "$(uname -m)" = x86_64 ] || brew install libomp ninja
+
+      # Homebrew has no binary packages for Intel, so the static library is built as in its formula libomp and installed at the
+      # same place (CMake and Ninja belong to the runner)
+      - name: Build libomp (macOS, Intel)
+        if: matrix.id == 'macos-x86_64'
+        env:
+          VERSION: 23.1.8
+          SHA256: 3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433
+        run: |
+          llvm=llvm-project-$VERSION.src
+          prefix=/usr/local/Cellar/libomp/$VERSION
+          curl -sSfLO "https://github.com/llvm/llvm-project/releases/download/llvmorg-$VERSION/$llvm.tar.xz"
+          echo "$SHA256  $llvm.tar.xz" | shasum -a 256 -c
+          tar -xJf "$llvm.tar.xz" "$llvm"/{cmake,llvm,openmp,runtimes,third-party}
+          cmake -S "$llvm/runtimes" -B libomp -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" \
+            -DLLVM_ENABLE_RUNTIMES=openmp -DLIBOMP_ENABLE_SHARED=OFF -DLIBOMP_INSTALL_ALIASES=OFF -DOPENMP_ENABLE_OMPT_TOOLS=OFF
+          cmake --build libomp --target install
+          cp "$llvm/openmp/LICENSE.TXT" "$prefix/"
+          ln -sfn "$prefix" /usr/local/opt/libomp
 
       - name: Install the tools (Windows)
         if: runner.os == 'Windows'
@@ -80,7 +140,7 @@ jobs:
         run: cmake -S "$PROJECT" -B download -G Ninja -DCMAKE_BUILD_TYPE=Release -D${P}_MARCH_NATIVE=OFF -D${P}_BUILD_TESTS=ON
 
       - name: Build the packages
-        run: bash "$PROJECT/external/string-utils/scripts/build-release.sh" "$PROJECT" "$NAME"
+        run: bash "$PROJECT/external/string-utils/scripts/build-release.sh" "$PROJECT" "$NAME" ${{ matrix.levels }}
 
       - name: Test the packages
         run: |
@@ -110,29 +170,37 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
-  draft:
-    name: Draft of the release
-    needs: packages
+  publish:
+    name: Publish the release
+    needs: [name, packages]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     env:
-      NAME: ${{ inputs.name }}
+      NAME: ${{ needs.name.outputs.name }}
+      LAST: ${{ needs.name.outputs.last }}
+      COMMIT: ${{ inputs.commit }}
       GH_TOKEN: ${{ github.token }}
 
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.commit }}
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
 
-      - name: Create the draft
+      - name: Publish the release
         run: |
           mkdir files
           find artifacts -type f -exec mv {} files/ \;
           (cd files && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
-          sed "s/@COMMIT@/${GITHUB_SHA::7}/" .github/release-notes.md > notes.md
-          gh release create "$NAME" files/* --draft --title "$NAME" --target "$GITHUB_SHA" --notes-file notes.md
+          {
+            sed "s/@COMMIT@/${COMMIT::7}/" .github/release-notes.md
+            printf '\n## Changes since %s\n\n' "$LAST"
+            git log --format='### %s%n%n%b' "$LAST..$COMMIT"
+          } > notes.md
+          gh release create "$NAME" files/* --latest --title "$NAME" --target "$COMMIT" --notes-file notes.md

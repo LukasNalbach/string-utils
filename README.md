@@ -118,12 +118,16 @@ The options and environment variables start with the prefix of the top-level pro
 ## Releases
 
 `scripts/build-release.sh <clone> <name> [<level>...]` builds the files for a release of a project that uses
-string-utils on the current platform; they are uploaded to the release on GitHub by hand. For each x86-64 level
+string-utils on the current platform. For each x86-64 level
 (default `x86-64-v2` and `x86-64-v3`), it packs the executables in `cli/` of the build directory with `README.md`,
 `LICENSE` and the license files of the submodules; on Linux, the executables are linked fully statically
 (`<prefix>_STATIC_LIBC`), and the package names the version of the C library and contains its license. It also packs the sources with all submodules, which the source
 archives of GitHub lack, and writes `SHA256SUMS`. The files go to `<project>-release-<name>/` next to the clone; in a
 project, the script is `external/string-utils/scripts/build-release.sh`.
+
+The workflow [release-project.yml](.github/workflows/release-project.yml) builds, tests and publishes the releases of the
+projects on GitHub: each new commit on the main branch that passes the tests and changes more than the documentation gets
+a release with packages for Linux, Windows and macOS.
 
 ## Patches
 

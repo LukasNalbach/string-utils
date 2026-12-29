@@ -1,0 +1,29 @@
+# Restarts the cancelled jobs of a workflow run if GitHub had no free runner for them (at most 10 attempts per run);
+# called by the workflow .github/workflows/retry.yml of a project. A run of an older commit is not restarted.
+name: retry a run
+
+on:
+  workflow_call:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  retry:
+    name: Restart the jobs without a runner
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ github.event.workflow_run.id }}
+      COMMIT: ${{ github.event.workflow_run.head_sha }}
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+
+    steps:
+      - run: |
+          [ "$(gh api "repos/$GH_REPO/commits/$BRANCH" --jq .sha)" = "$COMMIT" ] || exit 0
+          started=$(gh api "repos/$GH_REPO/actions/runs/$RUN/jobs" --paginate \
+            --jq '.jobs[] | select(.conclusion == "cancelled" and (.runner_name // "") != "") | .name')
+          [ -z "$started" ] || exit 0
+          gh run rerun "$RUN" --failed
