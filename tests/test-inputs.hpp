@@ -199,6 +199,8 @@ enum text_structure_t : uint64_t {
     _text_growing_runs,
     // groups b 0 c d: b is 1 or 2, d is 3 and c is the next of the symbols from 4 on (cyclically)
     _text_contexts,
+    // runs of random symbols with random lengths
+    _text_runs,
     // the number of structures
     _num_text_structures
 };
@@ -270,6 +272,8 @@ inline std::vector<uint64_t> random_text_ranks(uint64_t n, uint64_t sigma, gen_t
             for (uint64_t x : { first_preceding_symbol + uniform(0, num_preceding_symbols - 1), context_symbol,
                 following, group_end_symbol }) if (text.size() < n) text.push_back(x);
         }
+    } else if (structure == _text_runs) {
+        while (text.size() < n) text.insert(text.end(), random_log_uniform_size(1, n - text.size(), gen), uniform(0, sigma - 1));
     } else {
         text = repetitive(n, 0, sigma);
     }
